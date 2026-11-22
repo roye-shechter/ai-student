@@ -4,14 +4,21 @@
  * marketing hero. Earlier revisions of this file were explicitly "abstract,
  * not anatomical" (an orbit ring + star-field, per a past request to move
  * away from anything brain-shaped) — the user has since asked for the
- * opposite: a brain silhouette here too, echoing the sister "mentality"
- * site, but reworked for this role rather than copied. That hero treatment
- * is bold, central, green, and interactive; this one sits behind real
- * content on every page, so it stays amber, faint, and static — a shape
- * you'd only consciously notice if you looked for it: two hemisphere
- * outlines, a central fissure, a small stem, and a handful of "neuron"
- * nodes confined to that silhouette (no dense node/edge mesh — that's
- * still the generic "AI network" cliché this file has always avoided).
+ * opposite: a brain silhouette here too.
+ *
+ * Two hand-built attempts (wavy procedural ellipses, then those plus extra
+ * fold arcs) still didn't read as "a brain" at a glance. Rather than keep
+ * guessing at cortex geometry, this silhouette is lucide-react's own
+ * `Brain` icon (already a dependency, already used for every other icon in
+ * this app) — the exact path data from node_modules/lucide-react/dist/esm/
+ * icons/brain.mjs, scaled ~16x and recolored, instead of a React import, so
+ * there's no 24x24 icon mounted at a wrong intrinsic size, just its proven
+ * outline reused at whatever size this background needs. It's already
+ * unmistakably a brain at icon size; scaled up as a faint amber watermark
+ * behind real content, with a sparse handful of "neuron" nodes scattered
+ * inside its silhouette (no dense node/edge mesh — that's still the
+ * generic "AI network" cliché this file has always avoided).
+ *
  * No entrance animation, since that would replay on every navigation, and
  * no pointer interactivity, since this renders on every page and a mouse
  * listener here is pure overhead for a background element. Geometry is
@@ -39,109 +46,36 @@ function mulberry32(seed: number) {
   }
 }
 
-const BRAIN_CENTER_X = 450
-const LEFT_LOBE = { cx: 390, cy: 215, rx: 150, ry: 165 }
-const RIGHT_LOBE = { cx: 510, cy: 215, rx: 150, ry: 165 }
-const STEM_TOP = 365
-const STEM_BOTTOM = 455
-const STEM_TOP_HALF_WIDTH = 30
-const STEM_BOTTOM_HALF_WIDTH = 12
-const FISSURE_HALF_WIDTH = 11
+// lucide-react's `Brain` icon paths verbatim (24x24 viewBox), see the file
+// doc comment above for why this is pasted rather than imported.
+const BRAIN_ICON_PATHS = [
+  'M12 18V5',
+  'M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4',
+  'M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5',
+  'M17.997 5.125a4 4 0 0 1 2.526 5.77',
+  'M18 18a4 4 0 0 0 2-7.464',
+  'M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517',
+  'M6 18a4 4 0 0 1-2-7.464',
+  'M6.003 5.125a4 4 0 0 0-2.526 5.77',
+] as const
 
-function inEllipse(x: number, y: number, e: { cx: number; cy: number; rx: number; ry: number }) {
-  const dx = (x - e.cx) / e.rx
-  const dy = (y - e.cy) / e.ry
-  return dx * dx + dy * dy <= 1
-}
-
-function inStem(x: number, y: number) {
-  if (y < STEM_TOP || y > STEM_BOTTOM) return false
-  const t = (y - STEM_TOP) / (STEM_BOTTOM - STEM_TOP)
-  const halfWidth = STEM_TOP_HALF_WIDTH + (STEM_BOTTOM_HALF_WIDTH - STEM_TOP_HALF_WIDTH) * t
-  return Math.abs(x - BRAIN_CENTER_X) <= halfWidth
+// The icon's own footprint within its 24x24 grid — used only to scatter
+// neurons inside roughly the right silhouette, not for a pixel-exact mask.
+const BRAIN_ICON_CENTER = { x: 12, y: 10.5 }
+const BRAIN_ICON_RADIUS = { x: 10, y: 8.5 }
+const BRAIN_SCALE = 16
+const BRAIN_OFFSET = {
+  x: 450 - BRAIN_ICON_CENTER.x * BRAIN_SCALE,
+  y: 210 - BRAIN_ICON_CENTER.y * BRAIN_SCALE,
 }
 
 function inBrain(x: number, y: number) {
-  if (inStem(x, y)) return true
-  const left = inEllipse(x, y, LEFT_LOBE)
-  const right = inEllipse(x, y, RIGHT_LOBE)
-  if (!left && !right) return false
-  if (y < STEM_TOP && Math.abs(x - BRAIN_CENTER_X) < FISSURE_HALF_WIDTH) return false
-  return true
+  const localX = (x - BRAIN_OFFSET.x) / BRAIN_SCALE
+  const localY = (y - BRAIN_OFFSET.y) / BRAIN_SCALE
+  const dx = (localX - BRAIN_ICON_CENTER.x) / BRAIN_ICON_RADIUS.x
+  const dy = (localY - BRAIN_ICON_CENTER.y) / BRAIN_ICON_RADIUS.y
+  return dx * dx + dy * dy <= 1
 }
-
-type Lobe = { cx: number; cy: number; rx: number; ry: number }
-
-function wavePoint(lobe: Lobe, a: number, inset: number, freq: number, amp: number, phase: number) {
-  const r = 1 + Math.sin(a * freq + phase) * amp
-  return [lobe.cx + Math.cos(a) * lobe.rx * inset * r, lobe.cy + Math.sin(a) * lobe.ry * inset * r] as const
-}
-
-function arcPath(lobe: Lobe, inset: number, freq: number, amp: number, phase: number, startA: number, endA: number, steps = 56) {
-  let d = ''
-  for (let i = 0; i <= steps; i++) {
-    const a = startA + ((endA - startA) * i) / steps
-    const [x, y] = wavePoint(lobe, a, inset, freq, amp, phase)
-    d += i === 0 ? `M${x.toFixed(1)},${y.toFixed(1)} ` : `L${x.toFixed(1)},${y.toFixed(1)} `
-  }
-  return d
-}
-
-/**
- * An outer contour plus a couple of inner fold arcs — a bare outline of two
- * overlapping ellipses reads as two moons, not a brain; a few cortical
- * folds (same idea as the "mentality" hero, much fainter) are what actually
- * sells the shape at a glance.
- */
-function foldLines(lobe: Lobe, seed: number) {
-  const rand = mulberry32(seed)
-  const lines: { path: string; opacity: number; width: number }[] = []
-
-  lines.push({ path: arcPath(lobe, 1, 3, 0.02, rand() * Math.PI * 2, 0, Math.PI * 2) + 'Z', opacity: 0.36, width: 1.1 })
-
-  const upperArcs = [
-    { inset: 0.82, range: 0.9 },
-    { inset: 0.6, range: 0.76 },
-  ]
-  for (const { inset, range } of upperArcs) {
-    const freq = 3 + Math.floor(rand() * 2)
-    const amp = 0.05 + rand() * 0.04
-    const phase = rand() * Math.PI * 2
-    lines.push({
-      path: arcPath(lobe, inset, freq, amp, phase, -Math.PI * range, -Math.PI * (1 - range)),
-      opacity: 0.22,
-      width: 0.9,
-    })
-  }
-
-  lines.push({
-    path: arcPath(lobe, 0.55, 2, 0.08, rand() * Math.PI * 2, Math.PI * 0.1, Math.PI * 0.5),
-    opacity: 0.24,
-    width: 0.9,
-  })
-
-  return lines
-}
-
-function stemPath() {
-  const midY = (STEM_TOP + STEM_BOTTOM) / 2
-  return [
-    `M ${BRAIN_CENTER_X - STEM_TOP_HALF_WIDTH} ${STEM_TOP}`,
-    `Q ${BRAIN_CENTER_X - STEM_TOP_HALF_WIDTH * 0.8} ${midY} ${BRAIN_CENTER_X - STEM_BOTTOM_HALF_WIDTH} ${STEM_BOTTOM}`,
-    `L ${BRAIN_CENTER_X + STEM_BOTTOM_HALF_WIDTH} ${STEM_BOTTOM}`,
-    `Q ${BRAIN_CENTER_X + STEM_TOP_HALF_WIDTH * 0.8} ${midY} ${BRAIN_CENTER_X + STEM_TOP_HALF_WIDTH} ${STEM_TOP}`,
-  ].join(' ')
-}
-
-function fissurePath() {
-  const top = LEFT_LOBE.cy - LEFT_LOBE.ry
-  return `M ${BRAIN_CENTER_X} ${top + 6} Q ${BRAIN_CENTER_X - 6} ${LEFT_LOBE.cy} ${BRAIN_CENTER_X} ${STEM_TOP - 2}`
-}
-
-const LEFT_FOLDS = foldLines(LEFT_LOBE, 7001)
-const RIGHT_FOLDS = foldLines(RIGHT_LOBE, 7002)
-const STEM_PATH = stemPath()
-const FISSURE_PATH = fissurePath()
 
 // A handful of "neuron" nodes, confined to the brain's own silhouette
 // instead of scattered freely — a seeded RNG, computed once at module load.
@@ -151,8 +85,8 @@ function generateNeurons(seed: number, count: number) {
   let attempts = 0
   while (nodes.length < count && attempts < count * 60) {
     attempts++
-    const x = 240 + rand() * 420
-    const y = 50 + rand() * 410
+    const x = 260 + rand() * 380
+    const y = 60 + rand() * 300
     if (!inBrain(x, y)) continue
     nodes.push({ x, y, r: 1.2 + rand() * 1.6, o: 0.25 + rand() * 0.35, d: 4 + rand() * 2.5, dl: rand() * 5 })
   }
@@ -234,9 +168,9 @@ export function AmbientTexture() {
         }}
       />
 
-      {/* The brain: two faint hemisphere outlines, a central fissure, a
-          small stem, and a sparse handful of neurons inside that shape —
-          static and quiet, a texture inside the glow rather than a hero. */}
+      {/* The brain: lucide's own Brain icon outline, scaled up and faint,
+          plus a sparse handful of neurons inside that shape — static and
+          quiet, a texture inside the glow rather than a hero. */}
       <svg
         className="absolute left-1/2 top-[-18%] h-[560px] w-[900px] -translate-x-1/2 overflow-visible"
         viewBox="0 0 900 560"
@@ -250,15 +184,23 @@ export function AmbientTexture() {
           </linearGradient>
         </defs>
 
-        <g className="ambient-brain" fill="none" stroke="#ffb066" strokeLinejoin="round">
-          {LEFT_FOLDS.map((line, i) => (
-            <path key={`l${i}`} d={line.path} strokeWidth={line.width} strokeOpacity={line.opacity} />
-          ))}
-          {RIGHT_FOLDS.map((line, i) => (
-            <path key={`r${i}`} d={line.path} strokeWidth={line.width} strokeOpacity={line.opacity} />
-          ))}
-          <path d={STEM_PATH} strokeWidth={1} strokeOpacity={0.24} />
-          <path d={FISSURE_PATH} strokeWidth={1.2} strokeOpacity={0.36} strokeLinecap="round" />
+        {/* The breathing pulse animates this outer group's `transform` CSS
+            property, which would otherwise clobber an SVG `transform`
+            attribute on the same element — the actual positioning
+            transform lives on the inner group instead, untouched by CSS. */}
+        <g className="ambient-brain" style={{ transformBox: 'view-box', transformOrigin: '450px 210px' }}>
+          <g
+            fill="none"
+            stroke="#ffb066"
+            strokeOpacity={0.4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            transform={`translate(${BRAIN_OFFSET.x} ${BRAIN_OFFSET.y}) scale(${BRAIN_SCALE})`}
+          >
+            {BRAIN_ICON_PATHS.map((d, i) => (
+              <path key={i} d={d} strokeWidth={1.1} vectorEffect="non-scaling-stroke" />
+            ))}
+          </g>
         </g>
 
         <g stroke="#ffb066" strokeLinecap="round">
