@@ -177,6 +177,7 @@ export default function CoursePage() {
               ref={fileInputRef}
               type="file"
               accept={MATERIAL_ACCEPT}
+              multiple
               onChange={onFileSelected}
               className="hidden"
               disabled={isUploading}

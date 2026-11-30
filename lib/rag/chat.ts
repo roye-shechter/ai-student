@@ -145,6 +145,30 @@ async function getWeakTopics(userId: string, courseId: string): Promise<string[]
   return getDueTopics(userId, courseId, WEAK_TOPICS_LIMIT)
 }
 
+const DOCUMENT_TITLES_LIMIT = 60
+
+/**
+ * Every indexed document's title for this (userId, courseId) — independent
+ * of vector retrieval. `retrieveContext`'s topK (5 by default) only ever
+ * returns the handful of chunks most similar to the CURRENT question, so a
+ * student with many uploaded files asking a meta-question like "what
+ * materials do I have?" would otherwise only ever see whichever few
+ * documents happened to score highest for that embedding — not a memory
+ * limit, just vector search answering a question it was never meant to
+ * answer. This is a second, cheap, non-embedding query (title only, no
+ * embedding/cost) so the model always has the complete, accurate file
+ * inventory regardless of what the content-similarity search returns.
+ */
+async function getDocumentTitles(userId: string, courseId: string): Promise<string[]> {
+  const rows = await prisma.document.findMany({
+    where: { userId, courseId, status: "indexed" },
+    select: { title: true },
+    orderBy: { createdAt: "asc" },
+    take: DOCUMENT_TITLES_LIMIT,
+  })
+  return rows.map((r) => r.title)
+}
+
 const WEAK_TOPIC_MARKER = /<!--\s*weak-topic:\s*([^-][\s\S]*?)\s*-->/
 
 /** Pulls the tutor's hidden `<!-- weak-topic: ... -->` marker (if any) out of
@@ -164,9 +188,10 @@ export function buildPrompt(args: {
   chunks: RetrievedChunk[]
   history: ChatTurn[]
   weakTopics?: string[]
+  documentTitles?: string[]
   query: string
 }): string {
-  const { chunks, history, weakTopics = [], query } = args
+  const { chunks, history, weakTopics = [], documentTitles = [], query } = args
 
   // Prefix every chunk with its source metadata so the model can answer
   // file-specific questions and reason about chronological upload order.
@@ -181,6 +206,19 @@ export function buildPrompt(args: {
         })
         .join("\n\n")
     : "(לא נמצאו קטעים רלוונטיים)"
+
+  // Deliberately separate from contextBlock above: that's only the handful
+  // of chunks most relevant to THIS question (topK), never the full set of
+  // uploaded files. This list is the complete, authoritative inventory —
+  // use it (not the excerpts above) whenever the student asks what
+  // materials/documents exist for the course.
+  const documentListBlock = documentTitles.length
+    ? [
+        "",
+        `רשימת כל חומרי הקורס שהועלו (${documentTitles.length} קבצים, זו הרשימה המלאה והמדויקת — לא רק מה שמופיע בקטעים הרלוונטיים למעלה):`,
+        documentTitles.map((t) => `- ${t}`).join("\n"),
+      ].join("\n")
+    : ""
 
   const historyBlock = history.length
     ? history.map((m) => `${m.role === "assistant" ? "עוזר" : "סטודנט"}: ${m.content}`).join("\n")
@@ -198,6 +236,7 @@ export function buildPrompt(args: {
   return [
     "חומרי הלימוד הרלוונטיים (Context):",
     contextBlock,
+    documentListBlock,
     "",
     "היסטוריית השיחה האחרונה:",
     historyBlock,
@@ -248,11 +287,12 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
   // under Groq's free-tier tokens-per-minute cap for short definitional
   // questions, and course status is both token cost and context the model
   // doesn't need to answer e.g. "what's Ohm's law".
-  const [chunks, history, weakTopics, courseStatus] = await Promise.all([
+  const [chunks, history, weakTopics, courseStatus, documentTitles] = await Promise.all([
     retrieveContext({ userId, courseId, query: message, topK: limits?.topK ?? topK }),
     getRecentHistory(sessionId, limits?.historyLimit ?? historyLimit),
     getWeakTopics(userId, courseId),
     route === "quick" ? Promise.resolve("") : getCourseStatusBlock(userId, courseId),
+    getDocumentTitles(userId, courseId),
   ])
 
   const persistedMessage = image ? `${message}\n\n[צורפה תמונה]` : message
@@ -265,7 +305,7 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
     confused: isConfusionSignal(message),
     courseStatus: courseStatus || undefined,
   })
-  const prompt = buildPrompt({ chunks, history, weakTopics, query: message })
+  const prompt = buildPrompt({ chunks, history, weakTopics, documentTitles, query: message })
 
   let answer = ""
   try {

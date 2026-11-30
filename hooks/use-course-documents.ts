@@ -4,7 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { upload } from "@vercel/blob/client"
 import { readJson } from "@/lib/http"
 import { isAudio, isSupportedMaterial, resolveContentType, MAX_AUDIO_BYTES, MAX_DOC_BYTES, UNSUPPORTED_FILE_MESSAGE } from "@/lib/upload-types"
+import { nameWithoutExtension } from "@/components/name-document-dialog"
 import type { ExamDateEntry } from "@/components/exam-dates-card"
+
+/** How many files upload in parallel when several are selected at once —
+ * fast without hammering the embedding pipeline with a burst of concurrent
+ * ingestion jobs for the same user. */
+const UPLOAD_CONCURRENCY = 3
 
 /**
  * Course info, uploaded materials, and exam dates for the course page —
@@ -114,6 +120,39 @@ export function useCourseDocuments(courseCode: string | undefined) {
     return () => clearInterval(interval)
   }, [documents, loadDocuments])
 
+  // Core upload+finalize round-trip for one file, with no state management
+  // of its own — handleUpload (single file) and handleUploadMany (several
+  // at once) each wrap this with the status/progress reporting that fits
+  // their case.
+  const uploadOne = async (file: File, title: string): Promise<void> => {
+    // The browser PUTs the file straight to Vercel Blob storage — it never
+    // passes through our own server, so there's no platform request-body
+    // size limit to worry about.
+    const blob = await upload(file.name, file, {
+      access: "private",
+      // Browsers often report an empty/unusual MIME type; the token route
+      // only accepts known ones, so send the one implied by the extension.
+      contentType: resolveContentType(file.name, file.type),
+      handleUploadUrl: "/api/upload/token",
+    })
+
+    const response = await fetch("/api/upload/finalize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blobUrl: blob.url, fileName: file.name, title, courseCode }),
+    })
+
+    // The server can fail before our JSON handler runs and return an HTML
+    // error page. readJson() returns null for non-JSON, so we surface the
+    // backend's error message (or a status-based one) instead of crashing.
+    const data = await readJson<{ error?: string; title?: string }>(response)
+    if (!response.ok || !data) {
+      throw new Error(
+        data?.error || `השרת נתקל בשגיאה (קוד ${response.status}). נסה שוב מאוחר יותר.`
+      )
+    }
+  }
+
   const handleUpload = async (file: File, title: string) => {
     setIsUploading(true)
     setUploadStatus(
@@ -122,35 +161,7 @@ export function useCourseDocuments(courseCode: string | undefined) {
         : `מעלה את "${title}"...`
     )
     try {
-      // The browser PUTs the file straight to Vercel Blob storage — it never
-      // passes through our own server, so there's no platform request-body
-      // size limit to worry about.
-      const blob = await upload(file.name, file, {
-        access: "private",
-        // Browsers often report an empty/unusual MIME type; the token route
-        // only accepts known ones, so send the one implied by the extension.
-        contentType: resolveContentType(file.name, file.type),
-        handleUploadUrl: "/api/upload/token",
-      })
-
-      setUploadStatus(`מטמיע את "${title}" ברקע...`)
-
-      const response = await fetch("/api/upload/finalize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ blobUrl: blob.url, fileName: file.name, title, courseCode }),
-      })
-
-      // The server can fail before our JSON handler runs and return an HTML
-      // error page. readJson() returns null for non-JSON, so we surface the
-      // backend's error message (or a status-based one) instead of crashing.
-      const data = await readJson<{ error?: string; title?: string }>(response)
-      if (!response.ok || !data) {
-        throw new Error(
-          data?.error || `השרת נתקל בשגיאה (קוד ${response.status}). נסה שוב מאוחר יותר.`
-        )
-      }
-
+      await uploadOne(file, title)
       setUploadStatus(null)
       await loadDocuments() // refresh the persistent list from the DB (shows "ממתין"/"מעבד" immediately)
     } catch (error) {
@@ -161,29 +172,88 @@ export function useCourseDocuments(courseCode: string | undefined) {
     }
   }
 
-  // Picking a file doesn't upload it immediately — it opens NameDocumentDialog
-  // first (required naming step). Only handleNameConfirm actually starts the
-  // upload, once a name is given.
-  // Shared by the materials picker and the chat's attach button.
-  const selectFile = (file: File) => {
-    if (!isSupportedMaterial(file.name, file.type)) {
-      setUploadStatus(UNSUPPORTED_FILE_MESSAGE)
-      if (fileInputRef.current) fileInputRef.current.value = ""
-      return
+  // Several files picked at once: skip the per-file naming dialog (too much
+  // friction for 6 files) and use each filename directly as its title —
+  // still editable afterward like any other document. Uploads run with
+  // limited concurrency so it's fast without firing a burst of simultaneous
+  // ingestion jobs. One file's failure doesn't stop the rest.
+  const handleUploadMany = async (files: File[]) => {
+    setIsUploading(true)
+    const total = files.length
+    let done = 0
+    const errors: string[] = []
+    setUploadStatus(`מעלה ${total} קבצים... (0/${total})`)
+
+    const queue = [...files]
+    const worker = async () => {
+      while (queue.length) {
+        const file = queue.shift()
+        if (!file) return
+        const title = nameWithoutExtension(file.name)
+        try {
+          await uploadOne(file, title)
+        } catch (error) {
+          errors.push(`${title}: ${error instanceof Error ? error.message : "שגיאה"}`)
+        }
+        done += 1
+        setUploadStatus(`מעלה קבצים... (${done}/${total})`)
+      }
     }
-    const limit = isAudioFile(file) ? MAX_AUDIO_BYTES : MAX_DOC_BYTES
-    if (file.size > limit) {
-      setUploadStatus(`הקובץ גדול מדי (${Math.round(file.size / 1024 / 1024)}MB). המקסימום הוא ${limit / 1024 / 1024}MB.`)
-      if (fileInputRef.current) fileInputRef.current.value = ""
-      return
-    }
-    setUploadStatus(null)
-    setPendingFile(file)
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, total) }, worker))
+
+    setUploadStatus(
+      errors.length
+        ? `הועלו ${total - errors.length} מתוך ${total} קבצים בהצלחה. ${errors.join(" | ")}`
+        : null
+    )
+    setIsUploading(false)
+    if (fileInputRef.current) fileInputRef.current.value = ""
+    await loadDocuments()
   }
 
+  function validateFiles(files: File[]): { valid: File[]; errorMessage: string | null } {
+    const valid: File[] = []
+    const errors: string[] = []
+    for (const file of files) {
+      if (!isSupportedMaterial(file.name, file.type)) {
+        errors.push(`${file.name}: ${UNSUPPORTED_FILE_MESSAGE}`)
+        continue
+      }
+      const limit = isAudioFile(file) ? MAX_AUDIO_BYTES : MAX_DOC_BYTES
+      if (file.size > limit) {
+        errors.push(`${file.name}: הקובץ גדול מדי (${Math.round(file.size / 1024 / 1024)}MB, מקסימום ${limit / 1024 / 1024}MB)`)
+        continue
+      }
+      valid.push(file)
+    }
+    return { valid, errorMessage: errors.length ? errors.join(" | ") : null }
+  }
+
+  // Picking a single file doesn't upload it immediately — it opens
+  // NameDocumentDialog first (required naming step). Picking several at
+  // once skips straight to handleUploadMany (filenames as titles — see
+  // there). Shared by the materials picker and the chat's attach button.
+  const selectFiles = (files: File[]) => {
+    const { valid, errorMessage } = validateFiles(files)
+    if (errorMessage) setUploadStatus(errorMessage)
+    if (valid.length === 0) {
+      if (fileInputRef.current) fileInputRef.current.value = ""
+      return
+    }
+    if (!errorMessage) setUploadStatus(null)
+    if (valid.length === 1) {
+      setPendingFile(valid[0])
+    } else {
+      handleUploadMany(valid)
+    }
+  }
+
+  // Kept for the chat's single-file attach button, which never sets `multiple`.
+  const selectFile = (file: File) => selectFiles([file])
+
   const onFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) selectFile(file)
+    const files = Array.from(e.target.files ?? [])
+    if (files.length) selectFiles(files)
   }
 
   const handleNameConfirm = (title: string) => {

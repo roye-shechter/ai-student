@@ -145,7 +145,7 @@ export function ManageMaterialsDialog({
           {uploadStatus && !isUploading ? (
             <p className="text-xs text-red-400 text-center mt-2">{uploadStatus}</p>
           ) : (
-            <p className="text-[11px] text-neutral-500 text-center mt-2">PDF, TXT, תמונה (גם סריקה/צילום) או הקלטת שיעור</p>
+            <p className="text-[11px] text-neutral-500 text-center mt-2">PDF, TXT, תמונה (גם סריקה/צילום) או הקלטת שיעור — אפשר לבחור כמה קבצים בבת אחת</p>
           )}
         </div>
 

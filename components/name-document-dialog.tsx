@@ -11,7 +11,7 @@ function isAudioFile(file: File): boolean {
   return file.type.startsWith("audio/") || AUDIO_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext))
 }
 
-function nameWithoutExtension(fileName: string): string {
+export function nameWithoutExtension(fileName: string): string {
   const dot = fileName.lastIndexOf(".")
   return dot > 0 ? fileName.slice(0, dot) : fileName
 }
