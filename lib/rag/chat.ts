@@ -78,39 +78,190 @@ type ChunkRow = {
   score: number
 }
 
+const FULL_DOCUMENT_CHUNK_CAP = 50
+// Hebrew/English terms students actually use to name a specific piece of
+// course material, each paired with a number ("תרגיל 6", "quiz 1").
+const EXERCISE_NUMBER_RE = /(תרגול|תרגיל|מבחן|בוחן|שיעור|הרצאה|quiz|exercise|hw|lecture)\D{0,3}(\d+)/gi
+const EXERCISE_CANON: Record<string, string> = {
+  "תרגול": "ex", "תרגיל": "ex", exercise: "ex", hw: "ex",
+  "מבחן": "quiz", "בוחן": "quiz", quiz: "quiz",
+  "שיעור": "lec", "הרצאה": "lec", lecture: "lec",
+}
+
+/** "תרגיל 6" / "quiz1" -> "ex:6" / "quiz:1" — so "תרגול 6" and "תרגיל 6" (near-synonyms
+ * students mix freely) match the same document, and a title like "תרגיל 6 - חדש"
+ * still matches a message that just says "תרגיל 6" (plain substring matching
+ * would miss that — the message is never a substring of the longer title). */
+function extractExerciseKeys(text: string): Set<string> {
+  const keys = new Set<string>()
+  for (const m of text.matchAll(EXERCISE_NUMBER_RE)) {
+    const prefix = EXERCISE_CANON[m[1].toLowerCase()] ?? m[1].toLowerCase()
+    keys.add(`${prefix}:${m[2]}`)
+  }
+  return keys
+}
+
 /**
- * Retrieve the most relevant chunks for a query, rigidly scoped to the
- * tenant. `WHERE "userId" = ? AND "courseId" = ?` is the hard isolation
- * boundary (every DocumentChunk row carries both directly, see
- * prisma/schema.prisma) — an ANN search (pgvector HNSW index, cosine
- * distance) then ranks within that already-filtered set.
+ * Which uploaded documents (if any) this message is clearly asking about by
+ * name — "summarize תרגול 5", "what questions are in the second quiz file".
+ * Two ways to match: the title appears verbatim in the message, or an
+ * extracted (kind, number) key matches (handles title/message phrasing that
+ * doesn't literally contain one another, e.g. "תרגיל 6 - חדש" vs "תרגיל 6").
+ * Deliberately inclusive of duplicate titles (a student who re-uploaded the
+ * same worksheet twice should get both copies' content, not a guess at
+ * which one they meant).
+ */
+function findReferencedDocuments(
+  message: string,
+  documents: { id: string; title: string }[]
+): { id: string; title: string }[] {
+  const normMsg = message.toLowerCase()
+  const msgKeys = extractExerciseKeys(message)
+  return documents.filter((d) => {
+    const normTitle = d.title.trim().toLowerCase()
+    if (normTitle.length >= 3 && normMsg.includes(normTitle)) return true
+    const titleKeys = extractExerciseKeys(d.title)
+    for (const k of titleKeys) if (msgKeys.has(k)) return true
+    return false
+  })
+}
+
+/**
+ * Retrieve context for a query, rigidly scoped to the tenant throughout
+ * (`WHERE "userId" = ? AND "courseId" = ?` — every DocumentChunk row carries
+ * both directly, see prisma/schema.prisma).
+ *
+ * Two complementary paths, not one:
+ * 1. If the message names a specific uploaded file (findReferencedDocuments
+ *    above), that document's chunks are fetched WHOLESALE (ordered, capped
+ *    at FULL_DOCUMENT_CHUNK_CAP) — not ranked by similarity at all. A
+ *    generic ANN top-K search answers "what's relevant to this question"
+ *    well, but "summarize תרגול 5" isn't a relevance question — it needs
+ *    the whole file, and a 15-chunk document would otherwise have ~10
+ *    chunks silently missing from a "complete" summary (the same shape of
+ *    bug as the document-inventory fix above, just for content instead of
+ *    filenames).
+ * 2. A smaller supplementary ANN search (pgvector HNSW, cosine distance)
+ *    still runs for everything else — cross-referencing other material,
+ *    or the entire result when no specific file was named.
  */
 export async function retrieveContext(args: {
   userId: string
   courseId: string
   query: string
   topK?: number
-}): Promise<RetrievedChunk[]> {
+}): Promise<{ chunks: RetrievedChunk[]; truncatedReferencedTitles: string[] }> {
   const { userId, courseId, query, topK = DEFAULT_TOP_K } = args
+
+  const documents = await prisma.document.findMany({
+    where: { userId, courseId, status: "indexed" },
+    select: { id: true, title: true },
+  })
+  const referenced = findReferencedDocuments(query, documents)
+
+  let fullChunks: RetrievedChunk[] = []
+  const truncatedReferencedTitles: string[] = []
+  if (referenced.length) {
+    const referencedIds = referenced.map((d) => d.id)
+    const [rows, totalCount] = await Promise.all([
+      prisma.documentChunk.findMany({
+        where: { userId, courseId, documentId: { in: referencedIds } },
+        orderBy: [{ documentId: "asc" }, { chunkIndex: "asc" }],
+        select: { documentId: true, chunkIndex: true, text: true, fileName: true, uploadedAt: true },
+        take: FULL_DOCUMENT_CHUNK_CAP,
+      }),
+      prisma.documentChunk.count({ where: { userId, courseId, documentId: { in: referencedIds } } }),
+    ])
+    fullChunks = rows.map((r) => ({
+      text: r.text,
+      score: 1,
+      documentId: r.documentId,
+      chunkIndex: r.chunkIndex,
+      fileName: r.fileName,
+      uploadTimestamp: r.uploadedAt.getTime(),
+    }))
+    if (totalCount > rows.length) truncatedReferencedTitles.push(...referenced.map((d) => d.title))
+  }
+
+  // Smaller once a full document is already included (it already carries
+  // most of the needed context); a small buffer above that so filtering out
+  // chunks from an already-fully-included document still leaves `topK`
+  // genuinely new ones from elsewhere.
+  const supplementaryTopK = referenced.length ? Math.min(topK, 3) : topK
+  const fetchLimit = supplementaryTopK + referenced.length * 5
   const vector = await embedQuery(query)
   const vectorSql = toVectorSql(vector)
-
-  const rows = await prisma.$queryRaw<ChunkRow[]>`
+  const similarityRows = await prisma.$queryRaw<ChunkRow[]>`
     SELECT "documentId", "chunkIndex", text, "fileName", "uploadedAt",
            1 - (embedding <=> ${vectorSql}::vector) AS score
     FROM document_chunks
     WHERE "userId" = ${userId} AND "courseId" = ${courseId}
     ORDER BY embedding <=> ${vectorSql}::vector
-    LIMIT ${topK}
+    LIMIT ${fetchLimit}
   `
+  const referencedIdSet = new Set(referenced.map((d) => d.id))
+  const similarityChunks = similarityRows
+    .filter((row) => !referencedIdSet.has(row.documentId))
+    .slice(0, supplementaryTopK)
+    .map((row) => ({
+      text: row.text,
+      score: row.score,
+      documentId: row.documentId,
+      chunkIndex: row.chunkIndex,
+      fileName: row.fileName,
+      uploadTimestamp: row.uploadedAt.getTime(),
+    }))
 
-  return rows.map((row) => ({
-    text: row.text,
-    score: row.score,
-    documentId: row.documentId,
-    chunkIndex: row.chunkIndex,
-    fileName: row.fileName,
-    uploadTimestamp: row.uploadedAt.getTime(),
+  return { chunks: [...fullChunks, ...similarityChunks], truncatedReferencedTitles }
+}
+
+const QUIZ_CHUNK_BUDGET = 30
+
+/**
+ * A representative sample spread across EVERY indexed document in the
+ * course, not a similarity search. generateQuiz() (lib/rag/quiz.ts) used to
+ * call retrieveContext() with the course name as the query — but a course
+ * name's embedding doesn't meaningfully relate to specific content, so
+ * "the chunks most similar to it" was a near-arbitrary sample that could
+ * (and did) cluster around just one or two of many uploaded documents,
+ * silently leaving the rest out of every generated quiz. This instead
+ * fetches a roughly even share of chunks from each document — spaced across
+ * each document's own length, not just its opening chunks — so a quiz can
+ * actually draw on everything the student uploaded.
+ */
+export async function getBalancedCourseChunks(
+  userId: string,
+  courseId: string,
+  budget = QUIZ_CHUNK_BUDGET
+): Promise<RetrievedChunk[]> {
+  const documents = await prisma.document.findMany({
+    where: { userId, courseId, status: "indexed" },
+    select: { id: true },
+  })
+  if (documents.length === 0) return []
+
+  const perDoc = Math.max(1, Math.floor(budget / documents.length))
+  const perDocument = await Promise.all(
+    documents.map(async (doc) => {
+      const totalChunks = await prisma.documentChunk.count({ where: { documentId: doc.id } })
+      if (totalChunks === 0) return []
+      const take = Math.min(perDoc, totalChunks)
+      const indices = Array.from(new Set(Array.from({ length: take }, (_, i) => Math.floor((i * totalChunks) / take))))
+      return prisma.documentChunk.findMany({
+        where: { documentId: doc.id, chunkIndex: { in: indices } },
+        select: { documentId: true, chunkIndex: true, text: true, fileName: true, uploadedAt: true },
+        orderBy: { chunkIndex: "asc" },
+      })
+    })
+  )
+
+  return perDocument.flat().map((r) => ({
+    text: r.text,
+    score: 1,
+    documentId: r.documentId,
+    chunkIndex: r.chunkIndex,
+    fileName: r.fileName,
+    uploadTimestamp: r.uploadedAt.getTime(),
   }))
 }
 
@@ -188,9 +339,17 @@ export function buildPrompt(args: {
   history: ChatTurn[]
   weakTopics?: string[]
   documentTitles?: { titles: string[]; totalCount: number }
+  truncatedReferencedTitles?: string[]
   query: string
 }): string {
-  const { chunks, history, weakTopics = [], documentTitles = { titles: [], totalCount: 0 }, query } = args
+  const {
+    chunks,
+    history,
+    weakTopics = [],
+    documentTitles = { titles: [], totalCount: 0 },
+    truncatedReferencedTitles = [],
+    query,
+  } = args
 
   // Prefix every chunk with its source metadata so the model can answer
   // file-specific questions and reason about chronological upload order.
@@ -235,9 +394,14 @@ export function buildPrompt(args: {
       ].join("\n")
     : ""
 
+  const truncatedReferencedBlock = truncatedReferencedTitles.length
+    ? `\n(שים לב: הקובץ/ים ${truncatedReferencedTitles.map((t) => `"${t}"`).join(", ")} ארוכים מדי להיכלל במלואם — הקטעים שלמעלה הם רק החלק הראשון. אם הסטודנט מבקש סיכום/רשימה מלאה, ציין שהצגת רק חלק מהקובץ.)`
+    : ""
+
   return [
     "חומרי הלימוד הרלוונטיים (Context):",
     contextBlock,
+    truncatedReferencedBlock,
     documentListBlock,
     "",
     "היסטוריית השיחה האחרונה:",
@@ -289,13 +453,14 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
   // under Groq's free-tier tokens-per-minute cap for short definitional
   // questions, and course status is both token cost and context the model
   // doesn't need to answer e.g. "what's Ohm's law".
-  const [chunks, history, weakTopics, courseStatus, documentTitles] = await Promise.all([
+  const [retrieval, history, weakTopics, courseStatus, documentTitles] = await Promise.all([
     retrieveContext({ userId, courseId, query: message, topK: limits?.topK ?? topK }),
     getRecentHistory(sessionId, limits?.historyLimit ?? historyLimit),
     getWeakTopics(userId, courseId),
     route === "quick" ? Promise.resolve("") : getCourseStatusBlock(userId, courseId),
     getDocumentTitles(userId, courseId),
   ])
+  const { chunks, truncatedReferencedTitles } = retrieval
 
   const persistedMessage = image ? `${message}\n\n[צורפה תמונה]` : message
   await prisma.chatMessage.create({ data: { sessionId, role: "user", content: persistedMessage } })
@@ -307,7 +472,7 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
     confused: isConfusionSignal(message),
     courseStatus: courseStatus || undefined,
   })
-  const prompt = buildPrompt({ chunks, history, weakTopics, documentTitles, query: message })
+  const prompt = buildPrompt({ chunks, history, weakTopics, documentTitles, truncatedReferencedTitles, query: message })
 
   let answer = ""
   try {

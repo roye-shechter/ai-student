@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod"
 import { assertEmbeddingEnv, assertLlmEnv, CHAT_MODEL, getAnthropic, HARD_CHAT_MODEL } from "./clients"
-import { retrieveContext, type RetrievedChunk } from "./chat"
+import { getBalancedCourseChunks, type RetrievedChunk } from "./chat"
 import { classifyComplexity } from "@/lib/llm/route"
 import { fromAnthropicUsage } from "@/lib/llm/pricing"
 import { logModelUsage } from "@/lib/llm/usage"
@@ -19,9 +19,6 @@ import { logModelUsage } from "@/lib/llm/usage"
  */
 
 const QUESTIONS_PER_QUIZ = 5
-// Broader than the chat default (5): a quiz should draw on a representative
-// spread of the course material, not just the chunks closest to one query.
-const GENERATION_TOP_K = 12
 const GENERATION_MAX_TOKENS = 4096
 const GRADING_MAX_TOKENS_SIMPLE = 4096
 const GRADING_MAX_TOKENS_HARD = 8192
@@ -69,12 +66,12 @@ export async function generateQuiz(args: {
   assertLlmEnv()
 
   const { userId, courseId, courseName } = args
-  const chunks = await retrieveContext({
-    userId,
-    courseId,
-    query: courseName,
-    topK: GENERATION_TOP_K,
-  })
+  // A representative sample across EVERY uploaded document (see
+  // getBalancedCourseChunks's doc comment) — not a similarity search, since
+  // there's no real "query" for "give me a quiz", and embedding the course
+  // name as a stand-in used to pull an arbitrary cluster of chunks that
+  // could (and did) skip most of what the student actually uploaded.
+  const chunks = await getBalancedCourseChunks(userId, courseId)
 
   const anthropic = getAnthropic()
   const started = Date.now()
