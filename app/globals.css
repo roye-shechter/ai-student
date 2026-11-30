@@ -183,42 +183,21 @@
     animation: tutor-pulse 2.5s ease-in-out infinite;
   }
 
-  /* Ambient background's brain silhouette — each neuron node pulses on its
-     own cycle (duration/delay set per-node inline, see
-     ambient-texture.tsx), each synapse line plays a travelling "signal" via
-     animated stroke-dashoffset, the brain outline itself barely breathes,
-     and a few light streaks drift upward out of the glow and fade.
-     transform-box: fill-box/center scales/rotates each shape from its own
-     middle, not the SVG canvas's (0,0) — the CSS default for SVG shapes,
-     which would otherwise make everything drift instead of staying in
-     place. */
-  .ambient-node {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation-name: ambient-node-pulse;
-    animation-timing-function: ease-in-out;
-    animation-iteration-count: infinite;
-  }
-
-  .ambient-signal {
-    animation-name: ambient-signal-travel;
+  /* Ambient background's flowing lines — each of the three gets a bright
+     dash (a huge dasharray gap relative to its travel distance) animated
+     across the full path once per cycle via stroke-dashoffset, then sits
+     quiet for the rest of the cycle before the next pass — "a flash now
+     and then", not a constant chase light. --flow-cycle (dash+gap,
+     negated) is set per-path inline in ambient-texture.tsx so the
+     dashoffset animation's distance matches that line's own dasharray
+     exactly. A few light streaks drift upward out of the glow and fade,
+     same idea as the rest of this file. transform-box: fill-box/center
+     scales/rotates each shape from its own middle, not the SVG canvas's
+     (0,0) — the CSS default for SVG shapes, which would otherwise make
+     everything drift instead of staying in place. */
+  .ambient-flow-pulse {
+    animation-name: ambient-flow-travel;
     animation-timing-function: linear;
-    animation-iteration-count: infinite;
-  }
-
-  .ambient-brain {
-    transform-box: view-box;
-    animation: ambient-brain-breathe 9s ease-in-out infinite;
-  }
-
-  /* Each fiber pulses between its own --fiber-lo/--fiber-hi opacity
-     (set per-path inline, see ambient-texture.tsx) — same custom-property
-     pattern as .ambient-streak below, so a fiber's base opacity is just
-     its own --fiber-lo value even if the animation is disabled. */
-  .ambient-fiber {
-    opacity: var(--fiber-lo, 0.15);
-    animation-name: ambient-fiber-glow;
-    animation-timing-function: ease-in-out;
     animation-iteration-count: infinite;
   }
 
@@ -304,23 +283,9 @@
   50% { transform: scale(1.18); opacity: 0.9; }
 }
 
-@keyframes ambient-node-pulse {
-  0%, 100% { opacity: 0.25; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1.25); }
-}
-
-@keyframes ambient-signal-travel {
-  to { stroke-dashoffset: -160; }
-}
-
-@keyframes ambient-brain-breathe {
-  0%, 100% { opacity: 0.8; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.012); }
-}
-
-@keyframes ambient-fiber-glow {
-  0%, 100% { opacity: var(--fiber-lo, 0.15); }
-  50% { opacity: var(--fiber-hi, 0.4); }
+@keyframes ambient-flow-travel {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: var(--flow-cycle, -2000); }
 }
 
 @keyframes ambient-streak-rise {
@@ -336,10 +301,7 @@
     transform: none !important;
   }
   .tutor-avatar-ring,
-  .ambient-node,
-  .ambient-signal,
-  .ambient-brain,
-  .ambient-fiber,
+  .ambient-flow-pulse,
   .ambient-streak {
     animation: none !important;
   }
@@ -348,16 +310,13 @@
 /* Touch devices (phones/tablets — effectively every reported-crashing
    Safari device) are the ones with the least GPU/memory headroom for
    sustained blur compositing (see the note on ambient-texture.tsx's glow
-   blur radii). These four elements animate forever, every page, under
-   every .glass-panel's own backdrop-filter — stopping them here removes
-   that ongoing cost on exactly the devices that can't afford it, while
-   leaving the full effect on desktop. Same mechanism as the
-   prefers-reduced-motion block above, different trigger. */
+   blur radii). These elements animate forever, every page, under every
+   .glass-panel's own backdrop-filter — stopping them here removes that
+   ongoing cost on exactly the devices that can't afford it, while leaving
+   the full effect on desktop. Same mechanism as the prefers-reduced-motion
+   block above, different trigger. */
 @media (pointer: coarse) {
-  .ambient-node,
-  .ambient-signal,
-  .ambient-brain,
-  .ambient-fiber,
+  .ambient-flow-pulse,
   .ambient-streak {
     animation: none !important;
   }
