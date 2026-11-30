@@ -43,7 +43,7 @@ export async function getCourseStatusBlock(
     year: "numeric",
   }).format(now)
 
-  const [examDates, recentAttempts] = await Promise.all([
+  const [examDates, recentAttempts, totalAttemptCount] = await Promise.all([
     prisma.examDate.findMany({ where: { courseId }, orderBy: { date: "asc" } }),
     prisma.quizAttempt.findMany({
       where: { userId, courseId },
@@ -51,6 +51,7 @@ export async function getCourseStatusBlock(
       take: RECENT_ATTEMPTS_LIMIT,
       select: { quizTitle: true, scorePercentage: true, attemptedAt: true },
     }),
+    prisma.quizAttempt.count({ where: { userId, courseId } }),
   ])
 
   const lines: string[] = ["", "סטטוס הסטודנט בקורס הנוכחי (עדכני לרגע זה):", `- היום: ${todayLabel}.`]
@@ -99,11 +100,16 @@ export async function getCourseStatusBlock(
     }
     if (earlier.length) {
       lines.push(
-        "- מבחנים קודמים: " +
+        "- מבחנים קודמים (רק האחרונים, לא כולם): " +
           earlier
             .map((a) => `"${a.quizTitle}" (${a.scorePercentage !== null ? Math.round(a.scorePercentage) + "%" : "—"})`)
             .join(", ") +
           "."
+      )
+    }
+    if (totalAttemptCount > recentAttempts.length) {
+      lines.push(
+        `- בסך הכול ביצע הסטודנט ${totalAttemptCount} מבחני תרגול בקורס הזה — הרשימה למעלה מציגה רק את ${recentAttempts.length} האחרונים. אם הוא שואל "כמה מבחנים עשיתי בסך הכול" או מבקש רשימה מלאה, ציין את המספר הכולל (${totalAttemptCount}) ואל תציג את ${recentAttempts.length} האחרונים כאילו זה הכול.`
       )
     }
   }

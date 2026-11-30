@@ -159,14 +159,13 @@ const DOCUMENT_TITLES_LIMIT = 60
  * embedding/cost) so the model always has the complete, accurate file
  * inventory regardless of what the content-similarity search returns.
  */
-async function getDocumentTitles(userId: string, courseId: string): Promise<string[]> {
-  const rows = await prisma.document.findMany({
-    where: { userId, courseId, status: "indexed" },
-    select: { title: true },
-    orderBy: { createdAt: "asc" },
-    take: DOCUMENT_TITLES_LIMIT,
-  })
-  return rows.map((r) => r.title)
+async function getDocumentTitles(userId: string, courseId: string): Promise<{ titles: string[]; totalCount: number }> {
+  const where = { userId, courseId, status: "indexed" } as const
+  const [rows, totalCount] = await Promise.all([
+    prisma.document.findMany({ where, select: { title: true }, orderBy: { createdAt: "asc" }, take: DOCUMENT_TITLES_LIMIT }),
+    prisma.document.count({ where }),
+  ])
+  return { titles: rows.map((r) => r.title), totalCount }
 }
 
 const WEAK_TOPIC_MARKER = /<!--\s*weak-topic:\s*([^-][\s\S]*?)\s*-->/
@@ -188,10 +187,10 @@ export function buildPrompt(args: {
   chunks: RetrievedChunk[]
   history: ChatTurn[]
   weakTopics?: string[]
-  documentTitles?: string[]
+  documentTitles?: { titles: string[]; totalCount: number }
   query: string
 }): string {
-  const { chunks, history, weakTopics = [], documentTitles = [], query } = args
+  const { chunks, history, weakTopics = [], documentTitles = { titles: [], totalCount: 0 }, query } = args
 
   // Prefix every chunk with its source metadata so the model can answer
   // file-specific questions and reason about chronological upload order.
@@ -212,11 +211,14 @@ export function buildPrompt(args: {
   // uploaded files. This list is the complete, authoritative inventory —
   // use it (not the excerpts above) whenever the student asks what
   // materials/documents exist for the course.
-  const documentListBlock = documentTitles.length
+  const documentListBlock = documentTitles.titles.length
     ? [
         "",
-        `רשימת כל חומרי הקורס שהועלו (${documentTitles.length} קבצים, זו הרשימה המלאה והמדויקת — לא רק מה שמופיע בקטעים הרלוונטיים למעלה):`,
-        documentTitles.map((t) => `- ${t}`).join("\n"),
+        `רשימת כל חומרי הקורס שהועלו (${documentTitles.totalCount} קבצים, זו הרשימה המלאה והמדויקת — לא רק מה שמופיע בקטעים הרלוונטיים למעלה):`,
+        documentTitles.titles.map((t) => `- ${t}`).join("\n"),
+        documentTitles.totalCount > documentTitles.titles.length
+          ? `(הרשימה הזו קוצרה ל-${documentTitles.titles.length} הראשונים מתוך ${documentTitles.totalCount} בסך הכול — ציין זאת במפורש אם הסטודנט שואל על המלאי המלא.)`
+          : "",
       ].join("\n")
     : ""
 
@@ -227,9 +229,9 @@ export function buildPrompt(args: {
   const weakTopicsBlock = weakTopics.length
     ? [
         "",
-        "נושאים חלשים שזוהו במבחני תרגול קודמים של הסטודנט בקורס זה:",
+        `נושאים חלשים שהכי "בפיגור" לחזרה כרגע (עד ${WEAK_TOPICS_LIMIT}, לא בהכרח כל הנושאים שהסטודנט אי-פעם התקשה בהם — רק מה שעדיין רלוונטי לחזור עליו):`,
         weakTopics.map((t) => `- ${t}`).join("\n"),
-        "אם רלוונטי לשאלה הנוכחית, התייחס אליהם ביוזמתך (למשל בהערה קצרה או בדוגמה נוספת) — אך אל תסטה מנושא השאלה.",
+        "אם רלוונטי לשאלה הנוכחית, התייחס אליהם ביוזמתך (למשל בהערה קצרה או בדוגמה נוספת) — אך אל תסטה מנושא השאלה. ואם הסטודנט שואל במפורש 'באילו נושאים אי-פעם התקשיתי' — ציין שזו רשימת מה שעדיין דורש חיזוק עכשיו, לא ארכיון מלא.",
       ].join("\n")
     : ""
 
