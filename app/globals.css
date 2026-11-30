@@ -211,6 +211,17 @@
     animation: ambient-brain-breathe 9s ease-in-out infinite;
   }
 
+  /* Each fiber pulses between its own --fiber-lo/--fiber-hi opacity
+     (set per-path inline, see ambient-texture.tsx) — same custom-property
+     pattern as .ambient-streak below, so a fiber's base opacity is just
+     its own --fiber-lo value even if the animation is disabled. */
+  .ambient-fiber {
+    opacity: var(--fiber-lo, 0.15);
+    animation-name: ambient-fiber-glow;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+
   .ambient-streak {
     transform-box: fill-box;
     transform-origin: center;
@@ -307,6 +318,11 @@
   50% { opacity: 1; transform: scale(1.012); }
 }
 
+@keyframes ambient-fiber-glow {
+  0%, 100% { opacity: var(--fiber-lo, 0.15); }
+  50% { opacity: var(--fiber-hi, 0.4); }
+}
+
 @keyframes ambient-streak-rise {
   0% { transform: translateY(0); opacity: 0; }
   15% { opacity: var(--ambient-streak-o, 0.5); }
@@ -323,6 +339,7 @@
   .ambient-node,
   .ambient-signal,
   .ambient-brain,
+  .ambient-fiber,
   .ambient-streak {
     animation: none !important;
   }
@@ -340,6 +357,7 @@
   .ambient-node,
   .ambient-signal,
   .ambient-brain,
+  .ambient-fiber,
   .ambient-streak {
     animation: none !important;
   }
