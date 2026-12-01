@@ -14,6 +14,7 @@ import { ExamDatesCard } from "@/components/exam-dates-card"
 import { TutorAvatar } from "@/components/tutor-avatar"
 import { CourseProgressSnapshot } from "@/components/course-progress-snapshot"
 import { TutorBoard, extractBoardItems, stripBoardBlocks } from "@/components/tutor-board"
+import { ModelPicker } from "@/components/model-picker"
 import { gsap, useGSAP } from "@/lib/gsap"
 import { useChatSession } from "@/hooks/use-chat-session"
 import { MATERIAL_ACCEPT } from "@/lib/upload-types"
@@ -73,6 +74,8 @@ export default function CoursePage() {
     pendingImage,
     setPendingImage,
     imageInputRef,
+    manualProvider,
+    setManualProvider,
     handleSendMessage,
     handlePickImage,
     handleStop,
@@ -371,6 +374,7 @@ export default function CoursePage() {
               >
                 <ImagePlus size={18} />
               </Button>
+              <ModelPicker value={manualProvider} onChange={setManualProvider} disabled={isLoading} />
               <Input
                 type="text"
                 placeholder={pendingImage ? "הוסף שאלה על התמונה, או פשוט שלח..." : `שאל אותי על חומר הלימוד של ${courseTitle}...`}

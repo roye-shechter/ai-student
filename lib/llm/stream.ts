@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk"
 import type { Part } from "@google/genai"
-import { getAnthropic, getGemini, getGroq } from "@/lib/rag/clients"
+import { getAnthropic, getGemini, getGroq, getOpenAI } from "@/lib/rag/clients"
 import type { TokenUsage } from "./pricing"
 import type { ModelTarget } from "./route"
 import { joinSystem, type TutorSystem } from "./tutor-prompt"
@@ -31,6 +31,7 @@ export type StreamPart = { type: "delta"; text: string } | { type: "usage"; usag
 export async function* streamModel(call: ModelCall): AsyncGenerator<StreamPart> {
   if (call.target.provider === "anthropic") yield* streamAnthropic(call)
   else if (call.target.provider === "gemini") yield* streamGemini(call)
+  else if (call.target.provider === "openai") yield* streamOpenAI(call)
   else yield* streamGroq(call)
 }
 
@@ -140,6 +141,51 @@ async function openGeminiStream<T>(open: () => Promise<T>): Promise<T> {
     await new Promise((resolve) => setTimeout(resolve, 1200))
     return open()
   }
+}
+
+/**
+ * GPT-6.2 Astra via the standard Chat Completions API — a brand-new model
+ * (released after this codebase's own knowledge of the OpenAI API surface),
+ * so this is deliberately the most conservative possible call shape: no
+ * reasoning-effort or other new-model-specific parameters that might not be
+ * supported, just messages + stream + a generous output ceiling. Verified
+ * live before shipping (see the "detailed"/manual-OpenAI routes); adjust
+ * here first if OpenAI's API rejects a parameter.
+ */
+async function* streamOpenAI(call: ModelCall): AsyncGenerator<StreamPart> {
+  const openai = getOpenAI()
+  const content: Array<
+    | { type: "text"; text: string }
+    | { type: "image_url"; image_url: { url: string } }
+  > = []
+  if (call.image) {
+    content.push({ type: "image_url", image_url: { url: `data:${call.image.mimeType};base64,${call.image.base64}` } })
+  }
+  content.push({ type: "text", text: call.userPrompt })
+
+  const stream = await openai.chat.completions.create(
+    {
+      model: call.target.model,
+      messages: [
+        { role: "system", content: joinSystem(call.system) },
+        { role: "user", content },
+      ],
+      stream: true,
+      stream_options: { include_usage: true },
+      max_completion_tokens: call.maxOutputTokens,
+    },
+    { signal: call.signal }
+  )
+
+  let usage: TokenUsage | null = null
+  for await (const chunk of stream) {
+    const text = chunk.choices[0]?.delta?.content
+    if (text) yield { type: "delta", text }
+    if (chunk.usage) {
+      usage = { inputTokens: chunk.usage.prompt_tokens, outputTokens: chunk.usage.completion_tokens }
+    }
+  }
+  if (usage) yield { type: "usage", usage }
 }
 
 async function* streamGroq(call: ModelCall): AsyncGenerator<StreamPart> {

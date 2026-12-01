@@ -31,11 +31,11 @@ export const EMBEDDING_DIMENSIONS = 1536
 export const TRANSCRIPTION_MODEL = "gpt-4o-transcribe"
 
 /**
- * Anthropic chat model. claude-sonnet-4-6 is the current best speed/intelligence
- * balance and the documented replacement for the retired claude-3-5-sonnet — fast
- * enough for an interactive tutor while following the system prompt closely.
+ * Anthropic chat model. claude-sonnet-5-5 is the current Sonnet generation
+ * (upgraded from claude-sonnet-4-6, 2026-12) — fast enough for an
+ * interactive tutor while following the system prompt closely.
  */
-export const CHAT_MODEL = "claude-sonnet-4-6"
+export const CHAT_MODEL = "claude-sonnet-5-5"
 
 /**
  * Escalation model for the "hard" path (see classifyComplexity in
@@ -43,9 +43,24 @@ export const CHAT_MODEL = "claude-sonnet-4-6"
  * the accuracy improvement on hard math/EE/CS problems, but Opus is a
  * materially stronger reasoner than Sonnet on the genuinely hardest
  * problems. Only ever used on the low-volume hard path, so the extra cost
- * is bounded to exactly the turns that need it.
+ * is bounded to exactly the turns that need it. claude-opus-5-5 is the
+ * current Opus generation (upgraded from claude-opus-4-6, 2026-12) — on
+ * this model thinking can't be disabled and the default effort is
+ * "medium" (one step below the old Opus's "high"), so the hard-route call
+ * now sets effort explicitly rather than relying on the default.
  */
-export const HARD_CHAT_MODEL = "claude-opus-4-6"
+export const HARD_CHAT_MODEL = "claude-opus-5-5"
+
+/**
+ * OpenAI's flagship chat model (GPT-6.2 Astra) — used for the "detailed
+ * explanation" route and as the manual "OpenAI" pick (see lib/llm/route.ts).
+ * Unlike Claude/Gemini, OpenAI's chat models aren't tuned toward brevity —
+ * genuinely useful when a student explicitly wants a long, example-heavy
+ * explanation rather than the tutor's usual well-structured-but-concise
+ * answer. Not used for embeddings (see EMBEDDING_MODEL above) or any
+ * cost-sensitive/high-volume path.
+ */
+export const OPENAI_CHAT_MODEL = "gpt-6.2-astra"
 
 let _openai: OpenAI | null = null
 export function getOpenAI(): OpenAI {
@@ -88,8 +103,15 @@ export function getGroq(): OpenAI {
   return _groq
 }
 
-export const GEMINI_VISUAL_MODEL = "gemini-3.8-flash"
-export const GEMINI_VISUAL_FALLBACK_MODEL = "gemini-3.6-flash"
+/**
+ * Google's most intelligent current model (upgraded from the "flash" tier
+ * gemini-3.8-flash, 2026-12) — the visual route (images, handwritten math,
+ * diagrams) and the manual "Gemini" pick both benefit from Google's
+ * strongest reasoning, not just speed, so this is the top-tier model, not
+ * a fast/cheap one. gemini-4-neon is the one-step-down fallback.
+ */
+export const GEMINI_VISUAL_MODEL = "gemini-4-carbon"
+export const GEMINI_VISUAL_FALLBACK_MODEL = "gemini-4-neon"
 export const GEMINI_VERIFIER_MODEL = "gemini-3.1-flash-lite"
 export const GROQ_QUICK_MODEL = "openai/gpt-oss-120b"
 

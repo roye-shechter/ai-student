@@ -76,10 +76,16 @@ export function formatDateTimeSeconds(value: Date | string): string {
 export const ROUTE_LABELS: Record<string, string> = {
   standard: "שיחה רגילה",
   hard: "מתמטיקה / הנדסה קשה",
+  "hard-light": "חישוב קל",
   visual: "שאלה עם תמונה",
   quick: "שאלה קצרה",
+  detailed: "הסבר מפורט (OpenAI)",
   verify: "בדיקה נוספת",
   quiz: "מבחנים",
+  "manual-claude": "בחירה ידנית — Claude",
+  "manual-gemini": "בחירה ידנית — Gemini",
+  "manual-openai": "בחירה ידנית — OpenAI",
+  "manual-groq": "בחירה ידנית — מהיר",
 }
 
 export const ACTIVITY_LABELS: Record<string, string> = {

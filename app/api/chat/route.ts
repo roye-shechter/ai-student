@@ -38,6 +38,16 @@ type ChatRequestBody = {
   courseId?: unknown
   sessionId?: unknown
   image?: unknown
+  manualProvider?: unknown
+}
+
+const MANUAL_PROVIDERS = ["claude", "gemini", "openai", "groq"] as const
+type ManualProviderBody = (typeof MANUAL_PROVIDERS)[number]
+
+function parseManualProvider(raw: unknown): ManualProviderBody | undefined {
+  return typeof raw === "string" && (MANUAL_PROVIDERS as readonly string[]).includes(raw)
+    ? (raw as ManualProviderBody)
+    : undefined
 }
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const
@@ -110,6 +120,8 @@ export async function POST(req: Request) {
     if (image === "invalid") {
       return NextResponse.json({ error: "Unsupported or oversized image" }, { status: 400 })
     }
+
+    const manualProvider = parseManualProvider(body.manualProvider)
 
     // 4. Resolve the course. The UI identifies a course by its human courseCode
     //    (e.g. "matap1"); a raw courseId is also accepted.
@@ -184,6 +196,7 @@ export async function POST(req: Request) {
             sessionId,
             message,
             image: image ?? undefined,
+            manualProvider,
             signal: abortController.signal,
           })) {
             if (closed) break

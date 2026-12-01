@@ -18,6 +18,22 @@ const DEFAULT_IMAGE_QUESTION = "הסבר לי מה מופיע בתמונה הז�
 
 export type ChatMessage = { role: string; text: string; chunks?: SourceChunk[]; imagePreview?: string }
 
+/** A student-facing provider choice from the model-picker UI — "automatic"
+ * (null) lets the server's own routing (lib/llm/route.ts's chooseRoute)
+ * decide as usual. Mirrors ManualProvider in lib/llm/route.ts. */
+export type ManualProviderChoice = "claude" | "gemini" | "openai" | "groq" | null
+
+const MANUAL_PROVIDER_STORAGE_KEY = "ai-student:manual-provider"
+
+function readStoredManualProvider(): ManualProviderChoice {
+  try {
+    const value = localStorage.getItem(MANUAL_PROVIDER_STORAGE_KEY)
+    return value === "claude" || value === "gemini" || value === "openai" || value === "groq" ? value : null
+  } catch {
+    return null
+  }
+}
+
 type ChatStreamEvent =
   | { type: "sources"; chunks: SourceChunk[]; sessionId: string }
   | { type: "delta"; text: string }
@@ -41,6 +57,22 @@ export function useChatSession(
   const abortControllerRef = useRef<AbortController | null>(null)
   const [pendingImage, setPendingImage] = useState<ChatImage | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  // Lazy initializer (not an effect) so there's no flash of "automatic" on
+  // first render before a stored preference loads.
+  const [manualProvider, setManualProviderState] = useState<ManualProviderChoice>(() =>
+    typeof window === "undefined" ? null : readStoredManualProvider()
+  )
+
+  const setManualProvider = useCallback((choice: ManualProviderChoice) => {
+    setManualProviderState(choice)
+    try {
+      if (choice) localStorage.setItem(MANUAL_PROVIDER_STORAGE_KEY, choice)
+      else localStorage.removeItem(MANUAL_PROVIDER_STORAGE_KEY)
+    } catch {
+      // Per-viewer convenience only — a storage failure (private window,
+      // cleared site data) just means the choice doesn't persist.
+    }
+  }, [])
 
   const sendMessage = useCallback(
     async (text: string, image?: ChatImage) => {
@@ -68,6 +100,7 @@ export function useChatSession(
             courseCode,
             sessionId,
             image: image ? { mimeType: image.mimeType, base64: image.base64 } : undefined,
+            manualProvider: manualProvider ?? undefined,
           }),
         })
 
@@ -133,7 +166,7 @@ export function useChatSession(
         abortControllerRef.current = null
       }
     },
-    [isLoading, courseCode, sessionId]
+    [isLoading, courseCode, sessionId, manualProvider]
   )
 
   const handleSendMessage = () => {
@@ -189,6 +222,8 @@ export function useChatSession(
     pendingImage,
     setPendingImage,
     imageInputRef,
+    manualProvider,
+    setManualProvider,
     handleSendMessage,
     handlePickImage,
     handleStop,

@@ -14,9 +14,11 @@ import {
   chooseRoute,
   FIRST_TOKEN_TIMEOUT_MS,
   isConfusionSignal,
+  manualRoute,
   ROUTE_FALLBACKS,
   ROUTE_LIMITS,
   ROUTE_TARGETS,
+  type ManualProvider,
   type ModelTarget,
   type Route,
 } from "@/lib/llm/route"
@@ -422,6 +424,9 @@ export type ChatParams = {
   image?: ImageInput
   topK?: number
   historyLimit?: number
+  /** Explicit model-picker choice from the UI — bypasses chooseRoute()
+   * entirely when set (see manualRoute() in lib/llm/route.ts). */
+  manualProvider?: ManualProvider
   /** Aborts the in-flight model call when the client disconnects (see chatStream). */
   signal?: AbortSignal
 }
@@ -445,9 +450,9 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
   assertEmbeddingEnv()
   assertLlmEnv()
 
-  const { userId, userName, courseId, sessionId, message, image, topK, historyLimit, signal } = params
+  const { userId, userName, courseId, sessionId, message, image, topK, historyLimit, manualProvider, signal } = params
 
-  const route = chooseRoute(message, { hasImage: !!image })
+  const route = manualProvider ? manualRoute(manualProvider) : chooseRoute(message, { hasImage: !!image })
   const limits = ROUTE_LIMITS[route]
   // Skipped on "quick" (see lib/llm/route.ts) — that route exists to stay
   // under Groq's free-tier tokens-per-minute cap for short definitional
