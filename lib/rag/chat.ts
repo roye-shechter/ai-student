@@ -421,7 +421,7 @@ export type ChatParams = {
   courseId: string
   sessionId: string
   message: string
-  image?: ImageInput
+  images?: ImageInput[]
   topK?: number
   historyLimit?: number
   /** Explicit model-picker choice from the UI — bypasses chooseRoute()
@@ -450,9 +450,9 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
   assertEmbeddingEnv()
   assertLlmEnv()
 
-  const { userId, userName, courseId, sessionId, message, image, topK, historyLimit, manualProvider, signal } = params
+  const { userId, userName, courseId, sessionId, message, images, topK, historyLimit, manualProvider, signal } = params
 
-  const route = manualProvider ? manualRoute(manualProvider) : chooseRoute(message, { hasImage: !!image })
+  const route = manualProvider ? manualRoute(manualProvider) : chooseRoute(message, { hasImage: !!images?.length })
   const limits = ROUTE_LIMITS[route]
   // Skipped on "quick" (see lib/llm/route.ts) — that route exists to stay
   // under Groq's free-tier tokens-per-minute cap for short definitional
@@ -467,7 +467,9 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
   ])
   const { chunks, truncatedReferencedTitles } = retrieval
 
-  const persistedMessage = image ? `${message}\n\n[צורפה תמונה]` : message
+  const persistedMessage = images?.length
+    ? `${message}\n\n[${images.length === 1 ? "צורפה תמונה" : `צורפו ${images.length} תמונות`}]`
+    : message
   await prisma.chatMessage.create({ data: { sessionId, role: "user", content: persistedMessage } })
 
   const target = ROUTE_TARGETS[route]
@@ -488,7 +490,7 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
       target,
       system,
       prompt,
-      image,
+      images,
       signal,
     })
 
@@ -525,7 +527,7 @@ export async function* chatStream(params: ChatParams): AsyncGenerator<ChatStream
           question: message,
           answer,
           context: chunks.map((c) => c.text).join("\n\n"),
-          image: route === "visual" ? image : undefined,
+          images: route === "visual" ? images : undefined,
           signal,
         })
         verdict = review.verdict
@@ -585,10 +587,10 @@ async function* answerWithFallback(args: {
   target: ModelTarget
   system: ReturnType<typeof buildTutorSystem>
   prompt: string
-  image?: ImageInput
+  images?: ImageInput[]
   signal?: AbortSignal
 }): AsyncGenerator<ChatStreamEvent, string> {
-  const { userId, courseId, route, system, prompt, image, signal } = args
+  const { userId, courseId, route, system, prompt, images, signal } = args
   const chain = [args.target, ...ROUTE_FALLBACKS[route], ROUTE_TARGETS.standard].filter(
     (target, index, all) => all.findIndex((t) => t.model === target.model) === index
   )
@@ -617,7 +619,7 @@ async function* answerWithFallback(args: {
         target,
         system,
         userPrompt: prompt,
-        image: target.provider === "groq" ? undefined : image,
+        images: target.provider === "groq" ? undefined : images,
         verifiedMath,
         maxOutputTokens: ROUTE_LIMITS[route]?.maxOutputTokens ?? (verifiedMath ? MAX_OUTPUT_TOKENS_HARD : MAX_OUTPUT_TOKENS_STANDARD),
         signal: attempt.signal,

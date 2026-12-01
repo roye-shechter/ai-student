@@ -14,7 +14,7 @@ export type ModelCall = {
   target: ModelTarget
   system: TutorSystem
   userPrompt: string
-  image?: ImageInput
+  images?: ImageInput[]
   /** Claude only: adaptive extended thinking + hosted code execution for verified math. */
   verifiedMath?: boolean
   maxOutputTokens: number
@@ -38,10 +38,10 @@ export async function* streamModel(call: ModelCall): AsyncGenerator<StreamPart> 
 async function* streamAnthropic(call: ModelCall): AsyncGenerator<StreamPart> {
   const anthropic = getAnthropic()
   const content: Anthropic.ContentBlockParam[] = []
-  if (call.image) {
+  for (const image of call.images ?? []) {
     content.push({
       type: "image",
-      source: { type: "base64", media_type: call.image.mimeType, data: call.image.base64 },
+      source: { type: "base64", media_type: image.mimeType, data: image.base64 },
     })
   }
   content.push({ type: "text", text: call.userPrompt })
@@ -87,8 +87,8 @@ async function* streamAnthropic(call: ModelCall): AsyncGenerator<StreamPart> {
 async function* streamGemini(call: ModelCall): AsyncGenerator<StreamPart> {
   const gemini = getGemini()
   const parts: Part[] = []
-  if (call.image) {
-    parts.push({ inlineData: { mimeType: call.image.mimeType, data: call.image.base64 } })
+  for (const image of call.images ?? []) {
+    parts.push({ inlineData: { mimeType: image.mimeType, data: image.base64 } })
   }
   parts.push({ text: call.userPrompt })
 
@@ -158,8 +158,8 @@ async function* streamOpenAI(call: ModelCall): AsyncGenerator<StreamPart> {
     | { type: "text"; text: string }
     | { type: "image_url"; image_url: { url: string } }
   > = []
-  if (call.image) {
-    content.push({ type: "image_url", image_url: { url: `data:${call.image.mimeType};base64,${call.image.base64}` } })
+  for (const image of call.images ?? []) {
+    content.push({ type: "image_url", image_url: { url: `data:${image.mimeType};base64,${image.base64}` } })
   }
   content.push({ type: "text", text: call.userPrompt })
 

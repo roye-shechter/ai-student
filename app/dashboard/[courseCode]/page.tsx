@@ -58,7 +58,7 @@ export default function CoursePage() {
     isUploading,
     uploadStatus,
     pendingFile,
-    selectFile,
+    selectFiles,
     onFileSelected,
     handleNameConfirm,
     handleNameCancel,
@@ -71,8 +71,8 @@ export default function CoursePage() {
     isLoading,
     streamStarted,
     chatError,
-    pendingImage,
-    setPendingImage,
+    pendingImages,
+    removePendingImage,
     imageInputRef,
     manualProvider,
     setManualProvider,
@@ -80,7 +80,7 @@ export default function CoursePage() {
     handlePickImage,
     handleStop,
     handleRetry,
-  } = useChatSession(courseCode, selectFile)
+  } = useChatSession(courseCode, selectFiles)
 
   const [showManageDialog, setShowManageDialog] = useState(false)
 
@@ -295,9 +295,13 @@ export default function CoursePage() {
                   <div className={`p-3 text-sm leading-relaxed break-words ${msg.role === "user" ? "rounded-xl rounded-tl-none bg-[#ff7a3d] text-[#12161f] text-left" : "rounded-xl rounded-tr-none bg-[#161b26] text-neutral-100"}`}>
                     {msg.role === "user" ? (
                       <div className="flex flex-col gap-2">
-                        {msg.imagePreview && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={msg.imagePreview} alt="תמונה שצורפה לשאלה" className="rounded-lg max-h-48 object-contain" />
+                        {msg.imagePreviews && msg.imagePreviews.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {msg.imagePreviews.map((src, i) => (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img key={i} src={src} alt="תמונה שצורפה לשאלה" className="rounded-lg max-h-48 object-contain" />
+                            ))}
+                          </div>
                         )}
                         <span>{msg.text}</span>
                       </div>
@@ -341,19 +345,25 @@ export default function CoursePage() {
             {uploadStatus && (
               <p className="text-xs text-[#ffb066] self-start" role="status">{uploadStatus}</p>
             )}
-            {pendingImage && (
-              <div className="flex items-center gap-2 self-start bg-[#161b26] border border-[#242b3a] rounded-lg p-1.5 pr-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={pendingImage.previewUrl} alt="התמונה שתצורף" className="h-12 w-12 rounded object-cover" />
-                <span className="text-xs text-[#8b93a3]">התמונה תצורף לשאלה</span>
-                <button
-                  type="button"
-                  onClick={() => setPendingImage(null)}
-                  className="text-[#8b93a3] hover:text-white p-1"
-                  aria-label="הסר תמונה"
-                >
-                  <X size={14} />
-                </button>
+            {pendingImages.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 self-start">
+                {pendingImages.map((img, i) => (
+                  <div key={i} className="flex items-center gap-1.5 bg-[#161b26] border border-[#242b3a] rounded-lg p-1.5 pr-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={img.previewUrl} alt="התמונה שתצורף" className="h-12 w-12 rounded object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => removePendingImage(i)}
+                      className="text-[#8b93a3] hover:text-white p-1"
+                      aria-label="הסר תמונה"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ))}
+                <span className="text-xs text-[#8b93a3]">
+                  {pendingImages.length === 1 ? "התמונה תצורף לשאלה" : `${pendingImages.length} תמונות יצורפו לשאלה`}
+                </span>
               </div>
             )}
             <div className="flex w-full gap-2 items-center">
@@ -361,6 +371,7 @@ export default function CoursePage() {
                 ref={imageInputRef}
                 type="file"
                 accept={MATERIAL_ACCEPT}
+                multiple
                 className="hidden"
                 onChange={handlePickImage}
               />
@@ -377,7 +388,7 @@ export default function CoursePage() {
               <ModelPicker value={manualProvider} onChange={setManualProvider} disabled={isLoading} />
               <Input
                 type="text"
-                placeholder={pendingImage ? "הוסף שאלה על התמונה, או פשוט שלח..." : `שאל אותי על חומר הלימוד של ${courseTitle}...`}
+                placeholder={pendingImages.length > 0 ? "הוסף שאלה על התמונות, או פשוט שלח..." : `שאל אותי על חומר הלימוד של ${courseTitle}...`}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}

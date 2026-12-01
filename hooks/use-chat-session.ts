@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react"
 import { readJson } from "@/lib/http"
 import { prepareChatImage, type ChatImage } from "@/lib/chat-image"
-import { isImage, isSupportedMaterial, UNSUPPORTED_FILE_MESSAGE } from "@/lib/upload-types"
+import { isImage, isSupportedMaterial, MAX_IMAGES_PER_MESSAGE, UNSUPPORTED_FILE_MESSAGE } from "@/lib/upload-types"
 import type { SourceChunk } from "@/components/chat/source-citations"
 
 /**
@@ -16,7 +16,7 @@ import type { SourceChunk } from "@/components/chat/source-citations"
 
 const DEFAULT_IMAGE_QUESTION = "הסבר לי מה מופיע בתמונה הזו, ועזור לי להבין אותה בהקשר של הקורס."
 
-export type ChatMessage = { role: string; text: string; chunks?: SourceChunk[]; imagePreview?: string }
+export type ChatMessage = { role: string; text: string; chunks?: SourceChunk[]; imagePreviews?: string[] }
 
 /** A student-facing provider choice from the model-picker UI — "automatic"
  * (null) lets the server's own routing (lib/llm/route.ts's chooseRoute)
@@ -42,9 +42,11 @@ type ChatStreamEvent =
 
 export function useChatSession(
   courseCode: string | undefined,
-  /** Called for a non-image file picked via the attach button (PDF/TXT/audio):
-   * it is added to the course materials instead of being sent as a chat image. */
-  onDocumentFile?: (file: File) => void
+  /** Called with whichever non-image files were picked via the attach button
+   * (PDF/TXT/audio/Word/PowerPoint): they're added to the course materials
+   * instead of being sent as chat images. May fire with several files at once
+   * when the student selects a mix of images and documents together. */
+  onDocumentFile?: (files: File[]) => void
 ) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     { role: "assistant", text: "שלום! אני המורה הפרטי שלך לקורס זה. העלה חומרי לימוד, ואשמח ללמד אותך, להסביר ולענות על כל שאלה — מבוסס מדויק על החומר שהעלית." },
@@ -52,10 +54,10 @@ export function useChatSession(
   const [input, setInput] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [streamStarted, setStreamStarted] = useState(false)
-  const [chatError, setChatError] = useState<{ message: string; retryText: string; image?: ChatImage } | null>(null)
+  const [chatError, setChatError] = useState<{ message: string; retryText: string; images?: ChatImage[] } | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
-  const [pendingImage, setPendingImage] = useState<ChatImage | null>(null)
+  const [pendingImages, setPendingImages] = useState<ChatImage[]>([])
   const imageInputRef = useRef<HTMLInputElement>(null)
   // Lazy initializer (not an effect) so there's no flash of "automatic" on
   // first render before a stored preference loads.
@@ -75,10 +77,10 @@ export function useChatSession(
   }, [])
 
   const sendMessage = useCallback(
-    async (text: string, image?: ChatImage) => {
+    async (text: string, images?: ChatImage[]) => {
       if (!text.trim() || isLoading) return
       setChatError(null)
-      setMessages((prev) => [...prev, { role: "user", text, imagePreview: image?.previewUrl }])
+      setMessages((prev) => [...prev, { role: "user", text, imagePreviews: images?.map((img) => img.previewUrl) }])
       setIsLoading(true)
       setStreamStarted(false)
 
@@ -99,7 +101,7 @@ export function useChatSession(
             message: text,
             courseCode,
             sessionId,
-            image: image ? { mimeType: image.mimeType, base64: image.base64 } : undefined,
+            images: images?.length ? images.map((img) => ({ mimeType: img.mimeType, base64: img.base64 })) : undefined,
             manualProvider: manualProvider ?? undefined,
           }),
         })
@@ -158,7 +160,7 @@ export function useChatSession(
               return last?.role === "assistant" && last.text === "" ? prev.slice(0, -1) : prev
             })
           }
-          setChatError({ message, retryText: text, image })
+          setChatError({ message, retryText: text, images })
         }
       } finally {
         setIsLoading(false)
@@ -170,32 +172,43 @@ export function useChatSession(
   )
 
   const handleSendMessage = () => {
-    // An attached image is enough to send — with no typed question, ask the
-    // tutor to explain it (the API requires a non-empty message).
-    if ((!input.trim() && !pendingImage) || isLoading) return
+    // Attached images are enough to send — with no typed question, ask the
+    // tutor to explain them (the API requires a non-empty message).
+    if ((!input.trim() && pendingImages.length === 0) || isLoading) return
     const text = input.trim() ? input : DEFAULT_IMAGE_QUESTION
-    const image = pendingImage ?? undefined
+    const images = pendingImages.length ? pendingImages : undefined
     setInput("")
-    setPendingImage(null)
-    sendMessage(text, image)
+    setPendingImages([])
+    sendMessage(text, images)
+  }
+
+  const removePendingImage = (index: number) => {
+    setPendingImages((prev) => prev.filter((_, i) => i !== index))
   }
 
   const handlePickImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+    const files = Array.from(e.target.files ?? [])
     e.target.value = ""
-    if (!file) return
-    if (!isImage(file.name, file.type)) {
-      // Not a photo — PDFs, text files and recordings become course materials
-      // (name dialog -> upload -> indexing) rather than being rejected.
-      if (isSupportedMaterial(file.name, file.type) && onDocumentFile) {
-        onDocumentFile(file)
-      } else {
-        setChatError({ message: UNSUPPORTED_FILE_MESSAGE, retryText: "" })
-      }
-      return
+    if (!files.length) return
+
+    const imageFiles = files.filter((f) => isImage(f.name, f.type))
+    const documentFiles = files.filter((f) => !isImage(f.name, f.type) && isSupportedMaterial(f.name, f.type))
+    const unsupportedCount = files.length - imageFiles.length - documentFiles.length
+
+    if (documentFiles.length && onDocumentFile) onDocumentFile(documentFiles)
+    if (unsupportedCount > 0 && !documentFiles.length) {
+      setChatError({ message: UNSUPPORTED_FILE_MESSAGE, retryText: "" })
     }
+
+    if (!imageFiles.length) return
+    // Silently cap rather than reject outright — picking slightly over the
+    // limit (e.g. selecting a whole camera-roll folder) shouldn't block the
+    // ones that do fit.
+    const accepted = imageFiles.slice(0, Math.max(0, MAX_IMAGES_PER_MESSAGE - pendingImages.length))
+    if (!accepted.length) return
     try {
-      setPendingImage(await prepareChatImage(file))
+      const prepared = await Promise.all(accepted.map(prepareChatImage))
+      setPendingImages((prev) => [...prev, ...prepared])
     } catch (error) {
       setChatError({ message: error instanceof Error ? error.message : "לא ניתן לעבד את התמונה", retryText: "" })
     }
@@ -207,9 +220,9 @@ export function useChatSession(
 
   const handleRetry = () => {
     if (!chatError || !chatError.retryText) return
-    const { retryText, image } = chatError
+    const { retryText, images } = chatError
     setChatError(null)
-    sendMessage(retryText, image)
+    sendMessage(retryText, images)
   }
 
   return {
@@ -219,8 +232,8 @@ export function useChatSession(
     isLoading,
     streamStarted,
     chatError,
-    pendingImage,
-    setPendingImage,
+    pendingImages,
+    removePendingImage,
     imageInputRef,
     manualProvider,
     setManualProvider,

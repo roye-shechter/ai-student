@@ -4,6 +4,8 @@ import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { chatStream } from "@/lib/rag/chat"
 import { assertEmbeddingEnv, assertLlmEnv } from "@/lib/rag/clients"
+import type { ImageInput } from "@/lib/llm/stream"
+import { MAX_IMAGES_PER_MESSAGE } from "@/lib/upload-types"
 import { assertUnderDailyLimit, RateLimitExceededError } from "@/lib/rate-limit"
 import { recordActivity } from "@/lib/learning-session"
 
@@ -37,7 +39,7 @@ type ChatRequestBody = {
   courseCode?: unknown
   courseId?: unknown
   sessionId?: unknown
-  image?: unknown
+  images?: unknown
   manualProvider?: unknown
 }
 
@@ -51,17 +53,25 @@ function parseManualProvider(raw: unknown): ManualProviderBody | undefined {
 }
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const
-// Client-side compression keeps uploads around 1 MB; this is the hard ceiling.
+// Client-side compression keeps uploads around 1 MB; this is the hard ceiling (per image).
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 
-function parseImage(raw: unknown): { mimeType: (typeof ALLOWED_IMAGE_TYPES)[number]; base64: string } | null | "invalid" {
-  if (raw === undefined || raw === null) return null
-  if (typeof raw !== "object") return "invalid"
-  const { mimeType, base64 } = raw as { mimeType?: unknown; base64?: unknown }
-  if (typeof mimeType !== "string" || !(ALLOWED_IMAGE_TYPES as readonly string[]).includes(mimeType)) return "invalid"
-  if (typeof base64 !== "string" || base64.length === 0) return "invalid"
-  if (Math.floor((base64.length * 3) / 4) > MAX_IMAGE_BYTES) return "invalid"
-  return { mimeType: mimeType as (typeof ALLOWED_IMAGE_TYPES)[number], base64 }
+/** Validates a whole message's worth of attached images at once — an empty/absent
+ * array is fine (no attachment), but anything malformed, oversized, or over the
+ * per-message cap fails the whole request rather than silently dropping images. */
+function parseImages(raw: unknown): ImageInput[] | "invalid" {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw) || raw.length > MAX_IMAGES_PER_MESSAGE) return "invalid"
+  const images: ImageInput[] = []
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) return "invalid"
+    const { mimeType, base64 } = item as { mimeType?: unknown; base64?: unknown }
+    if (typeof mimeType !== "string" || !(ALLOWED_IMAGE_TYPES as readonly string[]).includes(mimeType)) return "invalid"
+    if (typeof base64 !== "string" || base64.length === 0) return "invalid"
+    if (Math.floor((base64.length * 3) / 4) > MAX_IMAGE_BYTES) return "invalid"
+    images.push({ mimeType: mimeType as (typeof ALLOWED_IMAGE_TYPES)[number], base64 })
+  }
+  return images
 }
 
 function ndjson(obj: unknown): Uint8Array {
@@ -116,9 +126,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "message is required" }, { status: 400 })
     }
 
-    const image = parseImage(body.image)
-    if (image === "invalid") {
-      return NextResponse.json({ error: "Unsupported or oversized image" }, { status: 400 })
+    const images = parseImages(body.images)
+    if (images === "invalid") {
+      return NextResponse.json(
+        { error: `תמונה לא נתמכת, גדולה מדי, או יותר מ-${MAX_IMAGES_PER_MESSAGE} תמונות בהודעה אחת` },
+        { status: 400 }
+      )
     }
 
     const manualProvider = parseManualProvider(body.manualProvider)
@@ -195,7 +208,7 @@ export async function POST(req: Request) {
             courseId: course.id,
             sessionId,
             message,
-            image: image ?? undefined,
+            images: images.length ? images : undefined,
             manualProvider,
             signal: abortController.signal,
           })) {

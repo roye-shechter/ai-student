@@ -23,7 +23,7 @@ export async function verifyAnswer(args: {
   question: string
   answer: string
   context: string
-  image?: ImageInput
+  images?: ImageInput[]
   signal?: AbortSignal
 }): Promise<{ verdict: Verdict | null; usage: TokenUsage | null }> {
   const userPrompt = [
@@ -43,7 +43,7 @@ export async function verifyAnswer(args: {
     target: args.target,
     system: { staticPolicy: VERIFIER_INSTRUCTIONS, dynamic: "" },
     userPrompt,
-    image: args.image,
+    images: args.images,
     maxOutputTokens: 600,
     signal: args.signal,
   })) {

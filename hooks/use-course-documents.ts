@@ -232,7 +232,9 @@ export function useCourseDocuments(courseCode: string | undefined) {
   // Picking a single file doesn't upload it immediately — it opens
   // NameDocumentDialog first (required naming step). Picking several at
   // once skips straight to handleUploadMany (filenames as titles — see
-  // there). Shared by the materials picker and the chat's attach button.
+  // there). Shared by the materials picker and the chat's attach button
+  // (for whichever non-image files it hands off — see use-chat-session.ts's
+  // handlePickImage).
   const selectFiles = (files: File[]) => {
     const { valid, errorMessage } = validateFiles(files)
     if (errorMessage) setUploadStatus(errorMessage)
@@ -247,9 +249,6 @@ export function useCourseDocuments(courseCode: string | undefined) {
       handleUploadMany(valid)
     }
   }
-
-  // Kept for the chat's single-file attach button, which never sets `multiple`.
-  const selectFile = (file: File) => selectFiles([file])
 
   const onFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? [])
@@ -279,7 +278,7 @@ export function useCourseDocuments(courseCode: string | undefined) {
     isUploading,
     uploadStatus,
     pendingFile,
-    selectFile,
+    selectFiles,
     onFileSelected,
     handleNameConfirm,
     handleNameCancel,

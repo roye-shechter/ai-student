@@ -27,6 +27,10 @@ export const AUDIO_EXTENSIONS = [".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".wav
 export const IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"]
 export const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"]
 
+/** Shared client/server cap on how many images one chat message can attach
+ * at once — bounds request size, vision-call cost, and latency per turn. */
+export const MAX_IMAGES_PER_MESSAGE = 5
+
 export const ALL_UPLOAD_TYPES = [...PDF_TYPES, ...TXT_TYPES, ...DOCX_TYPES, ...PPTX_TYPES, ...AUDIO_TYPES, ...IMAGE_TYPES]
 
 /** `accept` attribute value for file inputs that take any supported material. */
