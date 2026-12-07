@@ -20,7 +20,7 @@ import { useChatSession } from "@/hooks/use-chat-session"
 import { MATERIAL_ACCEPT } from "@/lib/upload-types"
 import { useCourseDocuments } from "@/hooks/use-course-documents"
 import {
-  FolderOpen, ArrowRight, ArrowLeft, Send, User, AlertCircle, Square, RotateCcw, GraduationCap,
+  FolderOpen, ArrowRight, ArrowLeft, Send, User, AlertCircle, AlertTriangle, Square, RotateCcw, GraduationCap,
   ImagePlus, X, Maximize2, Minimize2, PenLine,
 } from "lucide-react"
 
@@ -142,6 +142,7 @@ export default function CoursePage() {
   )
 
   const courseTitle = course?.courseName ?? courseCode
+  const reuploadCount = documents.filter((d) => d.needsReupload).length
 
   return (
     <div ref={rootRef} className="relative z-10 min-h-screen lg:h-screen lg:overflow-hidden text-white flex flex-col" dir="rtl">
@@ -215,14 +216,17 @@ export default function CoursePage() {
                   <FolderOpen size={18} className="text-[#ffb066]" />
                   <span className="flex flex-col items-start text-right">
                     <span className="text-white">חומרי הקורס</span>
-                    <span className="text-[11px] text-neutral-500">
+                    <span className={`text-[11px] flex items-center gap-1 ${reuploadCount > 0 ? "text-amber-400" : "text-neutral-500"}`}>
+                      {reuploadCount > 0 && <AlertTriangle size={11} className="shrink-0" />}
                       {docsLoading
                         ? "טוען..."
                         : docsError
                           ? docsError
-                          : documents.length === 0
-                            ? "העלה חומרי למידה"
-                            : `${documents.length} חומרים`}
+                          : reuploadCount > 0
+                            ? `${reuploadCount} קבצים דורשים העלאה מחדש`
+                            : documents.length === 0
+                              ? "העלה חומרי למידה"
+                              : `${documents.length} חומרים`}
                     </span>
                   </span>
                 </span>

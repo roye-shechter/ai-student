@@ -34,6 +34,10 @@ export type CourseDocument = {
   fileType: string | null
   chunkCount: number
   status: string
+  /** True for a PDF ingested before the 2026-12-07 extraction fix (see
+   * lib/rag/extract-text.ts) — its stored text may have corrupted Hebrew/
+   * numbers and can't be auto-repaired, so the UI nudges a re-upload. */
+  needsReupload: boolean
   createdAt: string
 }
 

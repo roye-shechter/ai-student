@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { FileText, FileAudio, FileImage, X, Pencil, Trash2, Check, Loader2, UploadCloud } from "lucide-react"
+import { FileText, FileAudio, FileImage, X, Pencil, Trash2, Check, Loader2, UploadCloud, AlertTriangle } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { StatusBadge } from "@/components/document-status-badge"
 import { readJson } from "@/lib/http"
@@ -12,6 +12,7 @@ export type CourseDocument = {
   fileType: string | null
   chunkCount: number
   status: string
+  needsReupload: boolean
   createdAt: string
 }
 
@@ -200,6 +201,15 @@ export function ManageMaterialsDialog({
                       <p className="text-[11px] text-neutral-500">
                         {doc.chunkCount} קטעים · {formatDate(doc.createdAt)}
                       </p>
+                      {doc.needsReupload && (
+                        <p
+                          className="flex items-center gap-1 text-[11px] text-amber-400 mt-0.5"
+                          title="תוקן באג בקריאת קבצי PDF שיכול היה לשבש מספרים ועברית בקובץ הזה. מומלץ למחוק ולהעלות אותו מחדש לדיוק מלא."
+                        >
+                          <AlertTriangle size={11} className="shrink-0" />
+                          <span>תוקן באג בקריאת הקובץ — מומלץ להעלות מחדש</span>
+                        </p>
+                      )}
                     </div>
                     <StatusBadge status={doc.status} className="text-xs" />
 

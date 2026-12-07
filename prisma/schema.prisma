@@ -391,6 +391,11 @@ model Document {
   fileSizeBytes BigInt?
   status        String   @default("pending") // pending | processing | indexed | failed
   chunkCount    Int      @default(0)
+  // True for PDFs ingested before the 2026-12-07 extraction fix (see
+  // lib/rag/extract-text.ts) — their stored chunk text may have corrupted
+  // Hebrew/numbers and can't be auto-repaired (the original file is deleted
+  // after processing), so the UI nudges the student to re-upload instead.
+  needsReupload Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
