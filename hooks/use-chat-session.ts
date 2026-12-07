@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { readJson } from "@/lib/http"
 import { prepareChatImage, type ChatImage } from "@/lib/chat-image"
 import { isImage, isSupportedMaterial, MAX_IMAGES_PER_MESSAGE, UNSUPPORTED_FILE_MESSAGE } from "@/lib/upload-types"
@@ -17,6 +17,11 @@ import type { SourceChunk } from "@/components/chat/source-citations"
 const DEFAULT_IMAGE_QUESTION = "הסבר לי מה מופיע בתמונה הזו, ועזור לי להבין אותה בהקשר של הקורס."
 
 export type ChatMessage = { role: string; text: string; chunks?: SourceChunk[]; imagePreviews?: string[] }
+
+const DEFAULT_GREETING: ChatMessage = {
+  role: "assistant",
+  text: "שלום! אני המורה הפרטי שלך לקורס זה. העלה חומרי לימוד, ואשמח ללמד אותך, להסביר ולענות על כל שאלה — מבוסס מדויק על החומר שהעלית.",
+}
 
 /** A student-facing provider choice from the model-picker UI — "automatic"
  * (null) lets the server's own routing (lib/llm/route.ts's chooseRoute)
@@ -48,9 +53,7 @@ export function useChatSession(
    * when the student selects a mix of images and documents together. */
   onDocumentFile?: (files: File[]) => void
 ) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { role: "assistant", text: "שלום! אני המורה הפרטי שלך לקורס זה. העלה חומרי לימוד, ואשמח ללמד אותך, להסביר ולענות על כל שאלה — מבוסס מדויק על החומר שהעלית." },
-  ])
+  const [messages, setMessages] = useState<ChatMessage[]>([DEFAULT_GREETING])
   const [input, setInput] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [streamStarted, setStreamStarted] = useState(false)
@@ -75,6 +78,40 @@ export function useChatSession(
       // cleared site data) just means the choice doesn't persist.
     }
   }, [])
+
+  // Restores the student's ongoing conversation for this course on mount
+  // (and again if they navigate to a different course without a full page
+  // reload) — without this, every page load started from the static
+  // greeting even though every turn was already safely persisted server-side
+  // (lib/rag/chat.ts), which read as "my chat history got deleted" even
+  // though nothing was ever actually lost. Replaces the optimistic greeting
+  // already showing once the fetch resolves; a brand-new course (no prior
+  // session) just re-confirms the same greeting, so there's no flash either
+  // way. Fails open to the greeting-only state — a hiccup loading history
+  // should never block the student from starting a fresh conversation.
+  useEffect(() => {
+    if (!courseCode) return
+    let cancelled = false
+    fetch(`/api/chat/history?courseCode=${encodeURIComponent(courseCode)}`)
+      .then((res) => readJson<{ sessionId: string | null; messages: { role: string; content: string }[] }>(res))
+      .then((data) => {
+        if (cancelled || !data) return
+        if (data.messages.length > 0) {
+          setMessages(data.messages.map((m) => ({ role: m.role, text: m.content })))
+          setSessionId(data.sessionId)
+        } else {
+          setMessages([DEFAULT_GREETING])
+          setSessionId(null)
+        }
+      })
+      .catch(() => {
+        // Non-fatal — the student can still chat, just without resuming
+        // older turns this load.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [courseCode])
 
   const sendMessage = useCallback(
     async (text: string, images?: ChatImage[]) => {
