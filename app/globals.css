@@ -294,13 +294,31 @@
 }
 
 /* KaTeX renders on the theme's dark surfaces — restyle its ink and give
-   display equations breathing room instead of colliding with prose. */
+   display equations breathing room instead of colliding with prose.
+   direction: ltr + unicode-bidi: isolate is load-bearing, not decoration:
+   math must read left-to-right even inside this RTL (dir="rtl") app. KaTeX's
+   output is a tree of inline-block "atom" spans (base, superscript, operator,
+   ...) with no inherent direction of their own, so they inherit whatever
+   bidi context surrounds them — here, RTL. The browser's bidi algorithm then
+   reorders those atoms right-to-left, visually reversing exponents/operators
+   within the formula (confirmed live: a^n rendered with the exponent
+   mirrored to the wrong side, and multi-term expressions like
+   "1·x^3·2^0" came out token-reversed). Per the CSS spec, `direction` has
+   no effect on an inline box unless `unicode-bidi` is also set to
+   embed/isolate/override — setting direction alone here is a silent no-op,
+   so both are required together. `isolate` (not `embed`) keeps the fix
+   self-contained: the formula's own content is force-LTR without letting
+   its directionality leak into or get influenced by the surrounding Hebrew. */
 .katex {
   color: inherit;
   font-size: 1.02em;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 .katex-display {
   margin: 0.6em 0;
   overflow-x: auto;
   overflow-y: hidden;
+  direction: ltr;
+  unicode-bidi: isolate;
 }

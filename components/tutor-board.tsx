@@ -8,6 +8,25 @@ import { TutorAvatar } from "@/components/tutor-avatar"
 type BoardItem = { id: string; kind: "formula" | "diagram"; source: string }
 
 /**
+ * Some models default to \( \) / \[ \] (MathJax-style) LaTeX delimiters
+ * instead of the $ / $$ (pandoc-style) ones this file's own regexes and
+ * remark-math (components/markdown-message.tsx) expect — the tutor prompt
+ * only mandates $$...$$ for a standalone board formula and leaves inline
+ * math unconstrained, so a given provider's own default habit leaks
+ * through untouched. Left unnormalized, \(...\) shows up as literal
+ * backslash-paren text instead of typeset math (reported live: a student's
+ * answer was full of raw "\(K\)", "\(Q\)" etc.). Converting both styles to
+ * $ / $$ up front — before either extraction or stripping below — makes
+ * every downstream consumer agnostic to which convention a given model
+ * happened to use.
+ */
+function normalizeMathDelimiters(markdown: string): string {
+  return markdown
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, body: string) => `$$${body}$$`)
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, body: string) => `$${body}$`)
+}
+
+/**
  * Pulls every complete display-math block ($$...$$) and every ```mermaid```
  * fence out of the tutor's current message. Only *closed* blocks are
  * returned, so a block being streamed in mid-token simply isn't shown yet
@@ -15,7 +34,8 @@ type BoardItem = { id: string; kind: "formula" | "diagram"; source: string }
  * closing $$ or ``` arrives, which is what reads as "live" rather than
  * glitchy. Order matches how the tutor wrote them.
  */
-function extractBoardItems(markdown: string): BoardItem[] {
+function extractBoardItems(rawMarkdown: string): BoardItem[] {
+  const markdown = normalizeMathDelimiters(rawMarkdown)
   const items: BoardItem[] = []
   let order = 0
 
@@ -51,8 +71,8 @@ function extractBoardItems(markdown: string): BoardItem[] {
  * ChatWeakSignal before this component ever sees the text) — same "never
  * shown to the student" contract as the board blocks above.
  */
-function stripBoardBlocks(markdown: string): string {
-  return markdown
+function stripBoardBlocks(rawMarkdown: string): string {
+  return normalizeMathDelimiters(rawMarkdown)
     .replace(/\$\$([\s\S]+?)\$\$/g, "")
     .replace(/```mermaid\s*\n[\s\S]+?```/g, "")
     .replace(/<!--\s*weak-topic:[\s\S]*?-->/g, "")
