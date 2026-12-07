@@ -7,7 +7,7 @@ import { ingestDocument } from "@/lib/rag/ingest"
 import { assertEmbeddingEnv } from "@/lib/rag/clients"
 import { transcribeAudio } from "@/lib/rag/transcribe"
 import { assertUnderDailyLimit, RateLimitExceededError } from "@/lib/rate-limit"
-import { isPdf, isTxt, isDocx, isPptx, isAudio, isImage, extractPdfText, extractViaOcr } from "@/lib/rag/extract-text"
+import { isPdf, isTxt, isDocx, isPptx, isAudio, isImage, extractViaOcr } from "@/lib/rag/extract-text"
 import { extractDocxText, extractPptxText } from "@/lib/rag/extract-office"
 import { MAX_DOC_BYTES, MAX_AUDIO_BYTES, UNSUPPORTED_FILE_MESSAGE } from "@/lib/upload-types"
 import { logActivity } from "@/lib/activity-log"
@@ -19,10 +19,11 @@ import { sanitizeText } from "@/lib/rag/sanitize-text"
  * The browser has already PUT the raw file straight to Vercel Blob (see
  * app/api/upload/token/route.ts); this route only ever receives a small JSON
  * body naming that blob. It downloads the file server-side, extracts text
- * (transcribing audio via lib/rag/transcribe.ts, or OCR'ing a photo/scanned
- * PDF via lib/rag/extract-text.ts's extractViaOcr() when there's no text
- * layer to read directly), records a Document row, and responds immediately
- * with status "pending" — the actual
+ * (transcribing audio via lib/rag/transcribe.ts; every PDF and photo goes
+ * through lib/rag/extract-text.ts's extractViaOcr() — see that file's
+ * comment for why PDFs are OCR'd unconditionally rather than read via a
+ * structural text-layer parser), records a Document row, and responds
+ * immediately with status "pending" — the actual
  * chunk/embed/upsert work (lib/rag/ingest.ts) runs afterwards via after(),
  * so a large document's processing time is never blocking the client's
  * request nor gated by a short synchronous timeout. The blob is deleted once
@@ -143,13 +144,11 @@ export async function POST(req: Request) {
         // No text layer to try first — a photo is OCR'd straight away.
         text = await extractViaOcr(bytes, contentType || "image/jpeg")
       } else if (pdf) {
-        text = await extractPdfText(bytes)
-        if (!text.trim()) {
-          // No text layer at all (a scanned/photographed PDF) — fall back to
-          // the same Gemini OCR path used for direct photo uploads instead
-          // of failing outright.
-          text = await extractViaOcr(bytes, "application/pdf")
-        }
+        // OCR unconditionally — see lib/rag/extract-text.ts's file-level
+        // comment for why a text-layer PDF parser isn't trustworthy here
+        // (it silently corrupted Hebrew + embedded numbers in real course
+        // material, which is worse than the cost/latency of always OCR'ing).
+        text = await extractViaOcr(bytes, "application/pdf")
       } else {
         text = new TextDecoder("utf-8").decode(bytes)
       }
