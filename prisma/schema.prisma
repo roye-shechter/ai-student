@@ -127,6 +127,8 @@ model Course {
   examDates        ExamDate[]
   chatWeakSignals  ChatWeakSignal[]
   topicReviews     TopicReview[]
+  courseAnnouncements CourseAnnouncement[]
+  lmsCalendarEvents   LmsCalendarEvent[]
 
   @@index([courseCode])
   @@index([moodleCourseId])
@@ -153,6 +155,48 @@ model ExamDate {
   @@unique([courseId, type])
   @@index([courseId])
   @@map("exam_dates")
+}
+
+// Announcements scraped from a Moodle course's news/announcements forum
+// (Phase D.1/D.3 PoC — see lib/lms/extension-metadata-import.ts). Course-level
+// like ExamDate above: an announcement is a fact about the course, shared by
+// every enrolled student, not private per-user data.
+model CourseAnnouncement {
+  id        String    @id @default(cuid())
+  courseId  String
+  title     String
+  body      String?
+  postedAt  DateTime?
+  sourceUrl String?
+  createdAt DateTime  @default(now())
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, title, postedAt])
+  @@index([courseId])
+  @@map("course_announcements")
+}
+
+// A calendar event (assignment due date, exam, or anything else Moodle's own
+// course calendar lists) scraped the same way. Deliberately NOT folded into
+// ExamDate's fixed midterm/final_a/final_b slots — free-text Moodle event
+// titles can't be reliably classified into those three buckets, so this
+// keeps scraped data in its own, less rigid shape instead of corrupting the
+// carefully-curated ExamDate UX with guessed classifications.
+model LmsCalendarEvent {
+  id        String   @id @default(cuid())
+  courseId  String
+  title     String
+  eventType String   @default("other") // "exam" | "assignment" | "other" — a simple keyword heuristic, not authoritative
+  eventDate DateTime
+  sourceUrl String?
+  createdAt DateTime @default(now())
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, title, eventDate])
+  @@index([courseId])
+  @@map("lms_calendar_events")
 }
 
 model Enrollment {

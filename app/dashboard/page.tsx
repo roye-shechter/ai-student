@@ -132,13 +132,23 @@ export default function Dashboard() {
               ברוך הבא, <span className="text-[#ffb066]">{displayName}</span>. הנה סיכום מצב הלמידה שלך.
             </p>
           </div>
-          <Button
-            onClick={() => setShowProfileSettings(true)}
-            variant="outline"
-            className="bg-transparent border-[#242b3a] text-[#8b93a3] hover:bg-[#161b26] hover:text-[#ffb066] hover:border-[#ff7a3d]/50 rounded-sm transition-all duration-300"
-          >
-            הגדרות פרופיל
-          </Button>
+          <div className="flex items-center gap-3">
+            <Link href="/dashboard/moodle-sync">
+              <Button
+                variant="outline"
+                className="bg-transparent border-[#242b3a] text-[#8b93a3] hover:bg-[#161b26] hover:text-[#ffb066] hover:border-[#ff7a3d]/50 rounded-sm transition-all duration-300"
+              >
+                סנכרון Moodle
+              </Button>
+            </Link>
+            <Button
+              onClick={() => setShowProfileSettings(true)}
+              variant="outline"
+              className="bg-transparent border-[#242b3a] text-[#8b93a3] hover:bg-[#161b26] hover:text-[#ffb066] hover:border-[#ff7a3d]/50 rounded-sm transition-all duration-300"
+            >
+              הגדרות פרופיל
+            </Button>
+          </div>
         </header>
 
         {!loading && <DashboardExamCalendar />}

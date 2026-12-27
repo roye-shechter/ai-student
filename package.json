@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test:errors": "tsx scripts/test-error-handling.mjs",
     "test:rag": "tsx scripts/test-rag.mjs",
+    "test:moodle-poc": "tsx scripts/test-moodle-poc.mjs",
     "test:router": "tsx scripts/test-llm-router.mjs",
     "test:providers": "tsx scripts/test-llm-providers.mjs",
     "test:prompt": "tsx scripts/test-tutor-prompt.mjs",
