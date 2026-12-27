@@ -42,6 +42,7 @@ export async function GET(req: Request) {
         chunkCount: true,
         status: true,
         needsReupload: true,
+        source: true,
         createdAt: true,
       },
     })

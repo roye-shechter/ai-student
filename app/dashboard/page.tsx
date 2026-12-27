@@ -11,6 +11,7 @@ import { ProfileSettingsDialog } from "@/components/profile-settings-dialog"
 import { CreateCourseDialog } from "@/components/create-course-dialog"
 import { CourseIllustration } from "@/components/course-illustration"
 import { DashboardExamCalendar } from "@/components/dashboard-exam-calendar"
+import { NewFeatureBanner } from "@/components/new-feature-banner"
 import { readJson } from "@/lib/http"
 import { gsap, useGSAP } from "@/lib/gsap"
 
@@ -133,6 +134,14 @@ export default function Dashboard() {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            <Link href="/dashboard/notifications">
+              <Button
+                variant="outline"
+                className="bg-transparent border-[#242b3a] text-[#8b93a3] hover:bg-[#161b26] hover:text-[#ffb066] hover:border-[#ff7a3d]/50 rounded-sm transition-all duration-300"
+              >
+                הודעות
+              </Button>
+            </Link>
             <Link href="/dashboard/moodle-sync">
               <Button
                 variant="outline"
@@ -150,6 +159,8 @@ export default function Dashboard() {
             </Button>
           </div>
         </header>
+
+        <NewFeatureBanner />
 
         {!loading && <DashboardExamCalendar />}
 

@@ -38,6 +38,10 @@ export type CourseDocument = {
    * lib/rag/extract-text.ts) — its stored text may have corrupted Hebrew/
    * numbers and can't be auto-repaired, so the UI nudges a re-upload. */
   needsReupload: boolean
+  /** "upload" (manual, the default) | "moodle_extension" — see
+   * lib/lms/extension-import.ts. Lets the course page show a "synced from
+   * Moodle" signal without guessing it from title/fileType. */
+  source: string
   createdAt: string
 }
 

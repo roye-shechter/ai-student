@@ -440,6 +440,10 @@ model Document {
   // Hebrew/numbers and can't be auto-repaired (the original file is deleted
   // after processing), so the UI nudges the student to re-upload instead.
   needsReupload Boolean  @default(false)
+  // "upload" (manual, the default) | "moodle_extension" (lib/lms/extension-import.ts)
+  // — lets the course page show the student a "synced from Moodle" signal
+  // without having to guess it from title/fileType.
+  source        String   @default("upload")
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

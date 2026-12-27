@@ -12,6 +12,7 @@ import { NameDocumentDialog } from "@/components/name-document-dialog"
 import { ManageMaterialsDialog } from "@/components/manage-materials-dialog"
 import { ExamDatesCard } from "@/components/exam-dates-card"
 import { LmsUpdatesCard } from "@/components/lms-updates-card"
+import { MoodleSyncStatus } from "@/components/moodle-sync-status"
 import { TutorAvatar } from "@/components/tutor-avatar"
 import { CourseProgressSnapshot } from "@/components/course-progress-snapshot"
 import { TutorBoard, extractBoardItems, stripBoardBlocks } from "@/components/tutor-board"
@@ -198,6 +199,8 @@ export default function CoursePage() {
             )}
 
             {course?.id && <LmsUpdatesCard courseId={course.id} />}
+
+            <MoodleSyncStatus documents={documents} />
 
             {/* התקדמות גלויה מיד בעמוד הקורס עצמו — לא רק אחרי מעבר לעמוד נפרד. */}
             {course?.id && <CourseProgressSnapshot courseId={course.id} courseCode={courseCode} />}

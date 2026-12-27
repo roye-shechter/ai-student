@@ -13,7 +13,8 @@ const STEPS = [
   "הורד את קובץ ההרחבה (הכפתור למעלה) וחלץ (Unzip) אותו לתיקייה כלשהי במחשב.",
   'בכרום: עבור אל chrome://extensions והפעל את "מצב מפתח" (Developer mode) בפינה העליונה.',
   'לחץ "טען תוסף לא ארוז" (Load unpacked) ובחר את התיקייה שחילצת.',
-  "היכנס לעמוד של הקורס שלך ב-Moodle, ולחץ על סמל ההרחבה בסרגל הכלים של כרום.",
+  'לחיצה על סמל הפאזל (🧩) בסרגל הכלים של כרום, ואז על "נעיצה" (📌) ליד "AI Student – סנכרון Moodle" — כך הוא יישאר גלוי תמיד ולא תצטרך לחפש אותו כל פעם מחדש.',
+  "היכנס לעמוד של הקורס שלך ב-Moodle, ולחץ על סמל ההרחבה שנעצת.",
   'לחץ "סרוק את עמוד הקורס הפתוח", סמן אילו קבצים לסנכרן, ולחץ "סנכרן את הקבצים המסומנים".',
 ]
 
@@ -67,7 +68,7 @@ export default function MoodleSyncPage() {
 
         <Card className="bg-[#12161f] border-[#242b3a] rounded-sm">
           <CardContent className="py-6">
-            <p className="text-[#f5f6f8] font-semibold mb-3">שלב 2 — התקנה וסנכרון (5 צעדים)</p>
+            <p className="text-[#f5f6f8] font-semibold mb-3">שלב 2 — התקנה וסנכרון ({STEPS.length} צעדים, פעם אחת בלבד)</p>
             <ol className="space-y-3">
               {STEPS.map((step, i) => (
                 <li key={i} className="flex items-start gap-3 text-sm text-[#cdd2dc]">

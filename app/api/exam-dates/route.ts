@@ -4,11 +4,16 @@ import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 
 /**
- * Every exam date across every course the current user is enrolled in —
- * powers the main dashboard's calendar (app/dashboard/page.tsx). Scoped by
- * Enrollment, not by ExamDate ownership (there isn't any — exam dates are
- * course-level, see app/api/courses/[courseId]/exam-dates/route.ts), so a
- * student only sees dates for courses they've actually joined.
+ * Every exam date across every course the current user is enrolled in, PLUS
+ * every Moodle-synced calendar event (lib/lms/extension-metadata-import.ts —
+ * assignment due dates, exams, anything else Moodle's own calendar lists) —
+ * together power the main dashboard's calendar (app/dashboard/page.tsx /
+ * DashboardExamCalendar). Both come from the same Enrollment scope (not by
+ * row ownership — ExamDate and LmsCalendarEvent are course-level, shared by
+ * every enrolled student), so a student only sees dates for courses they've
+ * actually joined. Kept as one response (not a second endpoint) so the
+ * calendar always renders both kinds in sync, never one stale relative to
+ * the other.
  */
 export async function GET() {
   try {
@@ -27,6 +32,7 @@ export async function GET() {
             courseCode: true,
             courseName: true,
             examDates: { select: { id: true, type: true, date: true } },
+            lmsCalendarEvents: { select: { id: true, title: true, eventType: true, eventDate: true, sourceUrl: true } },
           },
         },
       },
@@ -43,7 +49,20 @@ export async function GET() {
       )
       .sort((a, b) => a.date.getTime() - b.date.getTime())
 
-    return NextResponse.json({ examDates })
+    const lmsEvents = enrollments
+      .flatMap(({ course }) =>
+        course.lmsCalendarEvents.map((ev) => ({
+          id: ev.id,
+          title: ev.title,
+          eventType: ev.eventType,
+          date: ev.eventDate,
+          sourceUrl: ev.sourceUrl,
+          course: { id: course.id, courseCode: course.courseCode, courseName: course.courseName },
+        }))
+      )
+      .sort((a, b) => a.date.getTime() - b.date.getTime())
+
+    return NextResponse.json({ examDates, lmsEvents })
   } catch (error) {
     console.error("[CRITICAL_ERROR] GET /api/exam-dates failed:", error)
     return NextResponse.json({ error: "אירעה שגיאה בטעינת מועדי הבחינות. נסה שוב מאוחר יותר." }, { status: 500 })

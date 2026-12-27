@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { Megaphone, CalendarClock } from "lucide-react"
 import { readJson } from "@/lib/http"
 
@@ -90,6 +91,10 @@ export function LmsUpdatesCard({ courseId }: { courseId: string }) {
           </ul>
         </div>
       )}
+
+      <Link href="/dashboard/notifications" className="block text-xs text-neutral-500 hover:text-[#ffb066] transition-colors pt-1">
+        ראה את כל ההודעות מכל הקורסים ←
+      </Link>
     </div>
   )
 }

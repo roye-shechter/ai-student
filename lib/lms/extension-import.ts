@@ -106,6 +106,7 @@ export async function importExtensionFile(input: ExtensionImportInput): Promise<
       title: input.fileName,
       fileType,
       fileSizeBytes: BigInt(bytes.byteLength),
+      source: "moodle_extension",
     },
   })
 
