@@ -1,14 +1,18 @@
 import { prisma } from "@/lib/prisma"
+import { resolveSyncCourse } from "@/lib/lms/extension-auth"
 
 /**
- * Phase D.1/D.3 PoC — same ad-hoc username-matching "auth" and same
- * NOT-production-safe caveats as lib/lms/extension-import.ts (see that
- * file's comment). This one ingests metadata scraped from a Moodle course
- * page (announcements forum, course calendar) instead of a document file —
- * no RAG/embedding pipeline involved, just course_announcements and
+ * Ingests metadata scraped from a Moodle course page (announcements forum,
+ * course calendar) — no RAG/embedding pipeline, just course_announcements and
  * lms_calendar_events rows (see prisma/schema.prisma for why these are kept
- * separate from the existing ExamDate model).
+ * separate from ExamDate). Both tables are shared by everyone in the course.
  */
+
+// sourceUrl is rendered as a link on other students' screens, so anything that
+// isn't a plain web address (javascript:, data:) is dropped.
+function webUrl(url: string | undefined): string | undefined {
+  return typeof url === "string" && /^https?:\/\//i.test(url) ? url : undefined
+}
 
 export type ExtensionAnnouncementInput = {
   title: string
@@ -28,7 +32,7 @@ export type ExtensionCalendarEventInput = {
 }
 
 export type ExtensionMetadataInput = {
-  username: string
+  userId: string // from authenticateExtension(), never from the request body
   targetCourseId?: string
   courseCode?: string
   courseName?: string
@@ -54,29 +58,11 @@ function classifyEventType(title: string): "exam" | "assignment" | "other" {
 }
 
 export async function importExtensionMetadata(input: ExtensionMetadataInput): Promise<ExtensionMetadataResult> {
-  const user = await prisma.user.findUnique({ where: { username: input.username } })
-  if (!user) {
-    throw new Error(`Unknown username "${input.username}" — this PoC only matches an existing ai-student user by username.`)
-  }
-
-  let course
-  if (input.targetCourseId) {
-    course = await prisma.course.findUnique({ where: { id: input.targetCourseId } })
-    if (!course) throw new Error(`Unknown targetCourseId "${input.targetCourseId}"`)
-  } else {
-    if (!input.courseCode || !input.courseName) {
-      throw new Error("Need either targetCourseId or both courseCode and courseName")
-    }
-    course = await prisma.course.upsert({
-      where: { courseCode: input.courseCode },
-      create: { courseCode: input.courseCode, courseName: input.courseName },
-      update: {},
-    })
-  }
+  const course = await resolveSyncCourse(input.userId, input)
 
   await prisma.enrollment.upsert({
-    where: { userId_courseId: { userId: user.id, courseId: course.id } },
-    create: { userId: user.id, courseId: course.id, isActive: true },
+    where: { userId_courseId: { userId: input.userId, courseId: course.id } },
+    create: { userId: input.userId, courseId: course.id, isActive: true },
     update: { isActive: true },
   })
 
@@ -94,11 +80,11 @@ export async function importExtensionMetadata(input: ExtensionMetadataInput): Pr
     if (existing) {
       await prisma.courseAnnouncement.update({
         where: { id: existing.id },
-        data: { body: a.body, sourceUrl: a.sourceUrl },
+        data: { body: a.body, sourceUrl: webUrl(a.sourceUrl) },
       })
     } else {
       await prisma.courseAnnouncement.create({
-        data: { courseId: course.id, title: a.title, body: a.body, postedAt, sourceUrl: a.sourceUrl },
+        data: { courseId: course.id, title: a.title, body: a.body, postedAt, sourceUrl: webUrl(a.sourceUrl) },
       })
     }
     announcementsSaved++
@@ -115,9 +101,9 @@ export async function importExtensionMetadata(input: ExtensionMetadataInput): Pr
         title: e.title,
         eventDate,
         eventType: e.eventType ?? classifyEventType(e.title),
-        sourceUrl: e.sourceUrl,
+        sourceUrl: webUrl(e.sourceUrl),
       },
-      update: { sourceUrl: e.sourceUrl },
+      update: { sourceUrl: webUrl(e.sourceUrl) },
     })
     eventsSaved++
   }

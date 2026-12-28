@@ -1,42 +1,20 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { useSession } from "next-auth/react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Download, Copy, Check } from "lucide-react"
-import { readJson } from "@/lib/http"
-
-type Me = { username: string }
+import { Download } from "lucide-react"
 
 const STEPS = [
   "הורד את קובץ ההרחבה (הכפתור למעלה) וחלץ (Unzip) אותו לתיקייה כלשהי במחשב.",
   'בכרום: עבור אל chrome://extensions והפעל את "מצב מפתח" (Developer mode) בפינה העליונה.',
   'לחץ "טען תוסף לא ארוז" (Load unpacked) ובחר את התיקייה שחילצת.',
   'לחיצה על סמל הפאזל (🧩) בסרגל הכלים של כרום, ואז על "נעיצה" (📌) ליד "AI Student – סנכרון Moodle" — כך הוא יישאר גלוי תמיד ולא תצטרך לחפש אותו כל פעם מחדש.',
+  "רענן את העמוד הזה כשאתה מחובר לחשבון — כך התוסף מתחבר אליו אוטומטית, בלי להקליד שם משתמש או סיסמה.",
   "היכנס לעמוד של הקורס שלך ב-Moodle, ולחץ על סמל ההרחבה שנעצת.",
   'לחץ "סרוק את עמוד הקורס הפתוח", סמן אילו קבצים לסנכרן, ולחץ "סנכרן את הקבצים המסומנים".',
 ]
 
 export default function MoodleSyncPage() {
-  const { status } = useSession()
-  const [me, setMe] = useState<Me | null>(null)
-  const [copied, setCopied] = useState(false)
-
-  useEffect(() => {
-    if (status !== "authenticated") return
-    fetch("/api/me")
-      .then(readJson<Me>)
-      .then((data) => data && setMe(data))
-  }, [status])
-
-  const handleCopy = () => {
-    if (!me?.username) return
-    navigator.clipboard.writeText(me.username)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
-
   return (
     <div className="relative z-10 min-h-screen text-[#f5f6f8] p-8" dir="rtl">
       <div className="max-w-3xl mx-auto space-y-8">
@@ -79,33 +57,6 @@ export default function MoodleSyncPage() {
                 </li>
               ))}
             </ol>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-[#12161f] border-[#242b3a] rounded-sm">
-          <CardContent className="py-6">
-            <p className="text-[#f5f6f8] font-semibold mb-2">שם המשתמש שלך</p>
-            <p className="text-sm text-[#8b93a3] mb-3">
-              התוסף ממלא את זה לבד אוטומטית כל עוד אתה מחובר כאן באתר — אבל אם יתבקש ממך להקליד
-              אותו ידנית, זה הוא:
-            </p>
-            {me?.username ? (
-              <div className="flex items-center gap-2">
-                <code className="bg-[#0d0f13] border border-[#242b3a] rounded-sm px-3 py-2 text-[#ffb066] text-sm font-mono">
-                  {me.username}
-                </code>
-                <Button
-                  onClick={handleCopy}
-                  variant="outline"
-                  size="sm"
-                  className="bg-transparent border-[#242b3a] text-[#8b93a3] hover:text-[#ffb066] hover:border-[#ff7a3d]/50 rounded-sm"
-                >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                </Button>
-              </div>
-            ) : (
-              <p className="text-sm text-[#8b93a3]">טוען...</p>
-            )}
           </CardContent>
         </Card>
 

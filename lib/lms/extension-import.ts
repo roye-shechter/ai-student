@@ -3,21 +3,16 @@ import { ingestDocument } from "@/lib/rag/ingest"
 import { isPdf, isTxt, isDocx, isPptx, isImage, extractViaOcr } from "@/lib/rag/extract-text"
 import { extractDocxText, extractPptxText } from "@/lib/rag/extract-office"
 import { sanitizeText } from "@/lib/rag/sanitize-text"
+import { resolveSyncCourse } from "@/lib/lms/extension-auth"
 
 /**
- * Phase D.1/D.3 proof-of-concept only: takes a file the browser-extension
- * content script already downloaded (with the student's own Moodle session
- * cookie, same-origin — see extension/content.js) and base64-encoded, and
- * runs it through the exact same extraction + ingestDocument() pipeline as a
- * manual upload (app/api/upload/finalize/route.ts). Deliberately skips real
- * auth (matches by `username` only) and creates the Course row on the fly if
- * missing — this is NOT how Phase D.2 should authenticate the extension to a
- * real logged-in ai-student session; that needs a proper per-install token,
- * not a bare username in the request body.
+ * Takes a file the browser-extension content script already downloaded (with
+ * the student's own Moodle session, same-origin) as base64, and runs it
+ * through the same extraction + ingestDocument() pipeline as a manual upload.
  */
 
 export type ExtensionImportInput = {
-  username: string
+  userId: string // from authenticateExtension(), never from the request body
   // Either an existing course the student already has (chosen in the popup
   // via GET /api/lms/my-courses), or a brand-new one to create — never both.
   targetCourseId?: string
@@ -35,25 +30,7 @@ export type ExtensionImportResult = {
 }
 
 export async function importExtensionFile(input: ExtensionImportInput): Promise<ExtensionImportResult> {
-  const user = await prisma.user.findUnique({ where: { username: input.username } })
-  if (!user) {
-    throw new Error(`Unknown username "${input.username}" — this PoC only matches an existing ai-student user by username.`)
-  }
-
-  let course
-  if (input.targetCourseId) {
-    course = await prisma.course.findUnique({ where: { id: input.targetCourseId } })
-    if (!course) throw new Error(`Unknown targetCourseId "${input.targetCourseId}"`)
-  } else {
-    if (!input.courseCode || !input.courseName) {
-      throw new Error("Need either targetCourseId or both courseCode and courseName")
-    }
-    course = await prisma.course.upsert({
-      where: { courseCode: input.courseCode },
-      create: { courseCode: input.courseCode, courseName: input.courseName },
-      update: {},
-    })
-  }
+  const course = await resolveSyncCourse(input.userId, input)
 
   // A Course row alone never shows up anywhere in the UI — every course list
   // (the dashboard included) reads from Enrollment, exactly like a
@@ -61,8 +38,8 @@ export async function importExtensionFile(input: ExtensionImportInput): Promise<
   // first sync silently created real, correctly-indexed Documents that the
   // student could never actually see on their own dashboard.
   await prisma.enrollment.upsert({
-    where: { userId_courseId: { userId: user.id, courseId: course.id } },
-    create: { userId: user.id, courseId: course.id, isActive: true },
+    where: { userId_courseId: { userId: input.userId, courseId: course.id } },
+    create: { userId: input.userId, courseId: course.id, isActive: true },
     update: { isActive: true },
   })
 
@@ -101,7 +78,7 @@ export async function importExtensionFile(input: ExtensionImportInput): Promise<
   const fileType = pdf ? "pdf" : docx ? "docx" : pptx ? "pptx" : image ? "image" : "txt"
   const document = await prisma.document.create({
     data: {
-      userId: user.id,
+      userId: input.userId,
       courseId: course.id,
       title: input.fileName,
       fileType,
@@ -111,7 +88,7 @@ export async function importExtensionFile(input: ExtensionImportInput): Promise<
   })
 
   const { chunkCount } = await ingestDocument({
-    userId: user.id,
+    userId: input.userId,
     courseId: course.id,
     documentId: document.id,
     fileName: input.fileName,

@@ -68,11 +68,8 @@ export const config = {
   // separate owner-only tool, intentionally unaffected by the site-wide
   // maintenance lock — see lib/maintenance.ts and lib/admin-auth.ts), and
   // /api/lms/extension-import, /api/lms/extension-metadata and
-  // /api/lms/my-courses (Phase D.1/D.3 PoC only — called from the
-  // moodle-extension/ browser extension's own chrome-extension:// origin,
-  // which never holds an ai-student session cookie; they do their own
-  // ad-hoc username-matching "auth" instead. THIS IS NOT PRODUCTION-SAFE —
-  // they must gain a real per-install credential and leave this exclusion
-  // list before Phase D.2 ships to real users).
+  // /api/lms/my-courses (called from the moodle-extension's own
+  // chrome-extension:// origin, which never holds a session cookie; each of
+  // them requires a signed extension token via authenticateExtension()).
   matcher: ["/dashboard/:path*", "/api/((?!auth|admin|lms/extension-import|lms/extension-metadata|lms/my-courses).*)"],
 }
